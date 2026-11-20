@@ -1,4 +1,5 @@
 set(SOURCES TestAudioBookFileDirectory.cpp
+            TestDAVCommon.cpp
             TestDirectory.cpp
             TestDirectoryCache.cpp
             TestDiscDirectoryHelper.cpp
