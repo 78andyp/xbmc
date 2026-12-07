@@ -14,6 +14,7 @@
 #include "threads/CriticalSection.h"
 #include "threads/Thread.h"
 #include "utils/StringUtils.h"
+#include "utils/ScanTimers.h"
 #include "utils/log.h"
 
 extern "C"
@@ -89,7 +90,7 @@ void ff_avutil_log(void* ptr, int level, const char* format, va_list va)
   else if (CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_logLevel <= LOG_LEVEL_NORMAL)
     return;
 
-  std::unique_lock lock(m_logSection);
+  SCAN_TIMERS::CContendedLock lock(m_logSection, "ffmpeg log (waits only)", "ff_avutil_log");
   const CThread* threadId = CThread::GetCurrentThread();
   std::string& buffer = g_logbuffer[threadId];
 

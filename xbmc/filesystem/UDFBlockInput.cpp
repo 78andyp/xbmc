@@ -9,11 +9,13 @@
 #include "UDFBlockInput.h"
 
 #include "filesystem/File.h"
+#include "utils/ScanTimers.h" // TEMP
 
 #include <algorithm>
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <string>
 
 #include <udfread/udfread.h>
 
@@ -37,6 +39,17 @@ ssize_t ReadBlocks(XFILE::CFile& file, uint32_t lba, void* buf, uint32_t blocks)
     return -1;
 
   return file.Read(buf, static_cast<size_t>(blocks) * UDF_BLOCK_SIZE);
+}
+
+// TEMP: counts \p n of \p kind, in all and as "<kind> (<what the timer running on the calling
+// thread times>)"
+void CountByPhase(const std::string& kind, size_t n)
+{
+  if (!SCAN_TIMERS::g_active)
+    return;
+  SCAN_TIMERS::Count(kind, n);
+  if (!SCAN_TIMERS::t_stack.empty())
+    SCAN_TIMERS::Count(kind + " (" + SCAN_TIMERS::t_stack.back().kind + ")", n);
 }
 } // namespace
 
@@ -77,6 +90,7 @@ const CUDFBlockInput::Window* CUDFBlockInput::HoldWindow(UDF_BI& bi,
 
     it->data.resize(static_cast<size_t>(READ_AHEAD_BLOCKS) * UDF_BLOCK_SIZE);
     ++bi.reads;
+    CountByPhase("udf window reads", 1); // TEMP
     const ssize_t read{
         ReadBlocks(*bi.fp, index * READ_AHEAD_BLOCKS, it->data.data(), READ_AHEAD_BLOCKS)};
     if (read < 0)
@@ -101,6 +115,9 @@ int CUDFBlockInput::Read(
   // A large read gains nothing from reading ahead
   if (blocks >= READ_AHEAD_BLOCKS)
   {
+    // TEMP: how many, and how many blocks they read
+    CountByPhase("udf large reads", 1);
+    CountByPhase("udf large read blocks", blocks);
     ++m_bi->reads;
     const ssize_t read{ReadBlocks(*m_bi->fp, lba, buf, blocks)};
     if (read > 0)
@@ -111,6 +128,7 @@ int CUDFBlockInput::Read(
 
   // A smaller read takes the blocks from the one or two windows holding them. One that runs past
   // the last block of a window cut short asks for that window again, which reads it again.
+  CountByPhase("udf small reads", 1); // TEMP
   uint32_t copied{0};
   while (copied < blocks)
   {
@@ -123,6 +141,7 @@ int CUDFBlockInput::Read(
         int64_t{block} * UDF_BLOCK_SIZE < m_bi->fp->GetLength())
     {
       ++m_bi->reads;
+      CountByPhase("udf direct reads", 1); // TEMP
       const ssize_t read{
           ReadBlocks(*m_bi->fp, block,
                      static_cast<uint8_t*>(buf) + static_cast<size_t>(copied) * UDF_BLOCK_SIZE,

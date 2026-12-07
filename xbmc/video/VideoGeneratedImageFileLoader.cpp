@@ -19,6 +19,7 @@
 #include "scan/ScanLookups.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
@@ -60,6 +61,7 @@ void SetupRarOptions(CFileItem& item, const std::string& path)
 std::unique_ptr<CTexture> CVideoGeneratedImageFileLoader::Load(
     const IMAGE_FILES::CImageFileURL& imageFile) const
 {
+  SCAN_TIMERS::CTimer scanTimer{"thumbnail"};
   if (!CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
           CSettings::SETTING_MYVIDEOS_EXTRACTTHUMB))
   {

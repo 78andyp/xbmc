@@ -97,8 +97,8 @@ protected:
       size_t written = 0;
       while (written < content.size())
       {
-        const ssize_t result = writer.Write(content.data() + written,
-                                            std::min<size_t>(64 * 1024, FILE_SIZE - written));
+        const ssize_t result =
+            writer.Write(content.data() + written, std::min<size_t>(64 * 1024, FILE_SIZE - written));
         ASSERT_GT(result, 0);
         written += static_cast<size_t>(result);
       }
@@ -125,7 +125,7 @@ protected:
     if (!context)
       return false;
     int result = -1;
-    smb.Call(*context,
+    smb.Call(*context, "TestSMBServer::MakeFolder",
              [&](SMBCCTX* c) { result = smbc_getFunctionMkdir(c)(c, encoded.c_str(), 0); });
     return result == 0;
   }
@@ -455,7 +455,7 @@ TEST_F(TestSMBServer, AContextsConnectionsCloseWhileAnotherCallHasItsTurn)
   auto released = release.get_future();
   std::thread holder{[&]
                      {
-                       smb.Call(*other,
+                       smb.Call(*other, "TestSMBServer::HoldTheTurn",
                                 [&](SMBCCTX*)
                                 {
                                   in.set_value();

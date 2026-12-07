@@ -9,6 +9,7 @@
 #include "NFSDirectory.h"
 
 #include "FileItemList.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
@@ -116,7 +117,7 @@ bool ResolveSymlink(CNfsContext& context,
   nfs_stat_64 targetStat{};
 
   char link[NFS_MAX_PATH];
-  std::unique_lock lock(context);
+  SCAN_TIMERS::CTimedLock lock(context, "nfs context", "ResolveSymlink");
   if (nfs_readlink(context.GetNfsContext(), fullpath.c_str(), link, NFS_MAX_PATH) != 0)
   {
     CLog::LogF(LOGERROR, "Failed to readlink '{}' ({})", fullpath,
@@ -246,7 +247,7 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
   }
 
   struct nfsdir* nfsdir = nullptr;
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSDirectory::GetDirectory");
   if (nfs_opendir(context->GetNfsContext(), strDirName.c_str(), &nfsdir) != 0)
   {
     CLog::LogF(LOGERROR, "Failed to open '{}' ({})", strDirName,
@@ -322,7 +323,7 @@ bool CNFSDirectory::Create(const CURL& url2)
   if (!context)
     return false;
 
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSDirectory::Create");
   ret = nfs_mkdir(context->GetNfsContext(), folderName.c_str());
 
   success = (ret == 0 || -EEXIST == ret);
@@ -345,7 +346,7 @@ bool CNFSDirectory::Remove(const CURL& url2)
   if (!context)
     return false;
 
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSDirectory::Remove");
   ret = nfs_rmdir(context->GetNfsContext(), folderName.c_str());
 
   if (ret != 0 && ret != -ENOENT)
@@ -371,7 +372,7 @@ bool CNFSDirectory::Exists(const CURL& url2)
     return false;
 
   nfs_stat_64 info;
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSDirectory::Exists");
   ret = nfs_stat64(context->GetNfsContext(), folderName.c_str(), &info);
 
   if (ret != 0)

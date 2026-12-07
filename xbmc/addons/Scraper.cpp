@@ -32,6 +32,7 @@
 #include "utils/ArtTypes.h"
 #include "utils/ContentNames.h"
 #include "utils/JSONVariantWriter.h"
+#include "utils/ScanTimers.h"
 #include "utils/ScraperUrl.h"
 #include "utils/Set.h"
 #include "utils/StringUtils.h"
@@ -263,6 +264,7 @@ bool RunForResult(const CScraper& scraper, const std::string& url, CFileItem& it
 // pass in contents of .nfo file; returns URL (possibly empty if none found)
 CScraperUrl CScraper::NfoUrl(const std::string &sNfoContent)
 {
+  SCAN_TIMERS::CTimer scanTimer{"scraper nfo url"};
   std::unique_lock lock(m_callSection);
   CScraperUrl scurlRet;
 
@@ -285,6 +287,7 @@ CScraperUrl CScraper::NfoUrl(const std::string &sNfoContent)
 
 CScraperUrl CScraper::ResolveIDToUrl(const std::string &externalID)
 {
+  SCAN_TIMERS::CTimer scanTimer{"scraper resolve id"};
   std::unique_lock lock(m_callSection);
   CScraperUrl scurlRet;
 
@@ -642,6 +645,7 @@ std::string SerialiseUniqueIDs(const ADDON::CScraper::UniqueIDs& uniqueIDs)
 std::vector<CScraperUrl> CScraper::FindMovie(const std::string& movieTitle, int movieYear)
 {
   const CScraperCalls::CTurn turn;
+  SCAN_TIMERS::CTimer scanTimer{"scraper search"};
   std::unique_lock lock(m_callSection);
   // The title is cleaned below, so the arguments as given identify the search
   const std::string key{StringUtils::Format("{}\n{}", movieTitle, movieYear)};
@@ -737,6 +741,7 @@ VIDEO::EPISODELIST CScraper::GetEpisodeList(const CScraperUrl& scurl,
                                             const std::set<int>& seasons /* = {} */)
 {
   const CScraperCalls::CTurn turn;
+  SCAN_TIMERS::CTimer scanTimer{"scraper episode list"};
   std::unique_lock lock(m_callSection);
   VIDEO::EPISODELIST vcep;
   if (!scurl.HasUrls())
@@ -766,6 +771,9 @@ VIDEO::EPISODELIST CScraper::GetEpisodeList(const CScraperUrl& scurl,
   if (!RunForListing(*this, str.str(), items))
     return vcep;
 
+  // TEMP, for timing runs: the listing made into the guide, apart from the script's run
+  SCAN_TIMERS::CWithin itemsTimer{"items"};
+  SCAN_TIMERS::Count("episodes listed", static_cast<size_t>(items.Size()));
   vcep.reserve(items.Size());
   for (int i = 0; i < items.Size(); ++i)
   {
@@ -780,6 +788,9 @@ VIDEO::EPISODELIST CScraper::GetEpisodeList(const CScraperUrl& scurl,
     if (items[i]->GetProperty("video.complete").asBoolean())
       ep.item = items[i];
   }
+  SCAN_TIMERS::Count("episodes listed complete",
+                     static_cast<size_t>(std::ranges::count_if(
+                         vcep, [](const VIDEO::EPISODE& ep) { return ep.item != nullptr; })));
 
   return vcep;
 }
@@ -791,6 +802,7 @@ bool CScraper::GetVideoDetails(const UniqueIDs& uniqueIDs,
                                CVideoInfoTag& video)
 {
   const CScraperCalls::CTurn turn;
+  SCAN_TIMERS::CTimer scanTimer{"scraper details"};
   std::unique_lock lock(m_callSection);
   const std::string key{Keyed(scurl.GetFirstThumbUrl()) + (fMovie ? "m" : "e") +
                         SerialiseUniqueIDs(uniqueIDs)};
@@ -861,6 +873,7 @@ bool CScraper::GetArtistDetails(const CScraperUrl& scurl, CArtist& artist)
 bool CScraper::GetArtwork(CVideoInfoTag& details)
 {
   const CScraperCalls::CTurn turn;
+  SCAN_TIMERS::CTimer scanTimer{"scraper art"};
   std::unique_lock lock(m_callSection);
   if (!details.HasUniqueID())
     return false;

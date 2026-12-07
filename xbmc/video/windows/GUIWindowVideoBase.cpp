@@ -62,6 +62,7 @@
 #include "utils/GroupUtils.h"
 #include "utils/ItemProperties.h"
 #include "utils/PlaceholderPaths.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -1812,7 +1813,10 @@ bool CGUIWindowVideoBase::OnUnAssignContent(const std::string &path, int header,
   if (CGUIDialogYesNo::ShowAndGetInput(CVariant{header}, CVariant{text}, bCanceled, CVariant{ "" }, CVariant{ "" }, CGUIDialogYesNo::NO_TIMEOUT))
   {
     CGUIDialogProgress *progress = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogProgress>(WINDOW_DIALOG_PROGRESS);
-    db.RemoveContentForPath(path, progress);
+    {
+      SCAN_TIMERS::CLoggedTimer timer{"removing a source's content"};
+      db.RemoveContentForPath(path, progress);
+    }
     db.Close();
     CUtil::DeleteVideoDatabaseDirectoryCache();
     return true;

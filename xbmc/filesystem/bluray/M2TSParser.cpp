@@ -20,6 +20,7 @@
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
+#include "utils/ScanTimers.h"
 
 #include <algorithm>
 #include <array>
@@ -840,13 +841,41 @@ enum class ClipDetails : bool
   ANALYSED // and the details of each
 };
 
+//! TEMP: the kind a clip's avformat_find_stream_info() is timed as, by its video, as only H.264
+//! and VC-1 are decoded for it
+const char* FindStreamInfoKind(const std::vector<AVStream*>& streams)
+{
+  for (const AVStream* stream : streams)
+  {
+    switch (stream->codecpar->codec_id)
+    {
+      case AV_CODEC_ID_H264:
+        return "find stream info (H.264)";
+      case AV_CODEC_ID_HEVC:
+        return "find stream info (HEVC)";
+      case AV_CODEC_ID_VC1:
+        return "find stream info (VC-1)";
+      case AV_CODEC_ID_MPEG2VIDEO:
+        return "find stream info (MPEG-2)";
+      default:
+        break;
+    }
+  }
+  return "find stream info (no video)";
+}
+
 bool ReadClip(const std::string& clipFile, ClipDetails details, StreamMap& streams)
 {
   // The path of a clip on a share can hold a user name and password, which are not logged
   const std::string clipName{CURL::GetRedacted(clipFile)};
 
   CClipReader reader;
-  if (!reader.Open(clipFile))
+  bool opened{false};
+  {
+    SCAN_TIMERS::CWithin scanTimer{"open"}; // TEMP
+    opened = reader.Open(clipFile);
+  }
+  if (!opened)
   {
     CLog::LogF(LOGERROR, "Failed to open clip file {}", clipName);
     return false;
@@ -912,7 +941,11 @@ bool ReadClip(const std::string& clipFile, ClipDetails details, StreamMap& strea
     // as audio that starts later in a clip of a low bit rate.
     context->probesize = MAX_BYTES_TO_READ;
     context->max_analyze_duration = std::numeric_limits<int64_t>::max();
-    const int result{avformat_find_stream_info(context, options.data())};
+    int result{0};
+    {
+      SCAN_TIMERS::CWithin scanTimer{FindStreamInfoKind(listed)}; // TEMP
+      result = avformat_find_stream_info(context, options.data());
+    }
     for (AVDictionary*& option : options)
       av_dict_free(&option);
     // Not a clip whose details could not be found, which is taken as it is, but one to read again
@@ -969,16 +1002,20 @@ bool ReadClip(const std::string& clipFile, ClipDetails details, StreamMap& strea
     return false;
   }
   int readResult{0};
-  while (!toScan.empty() && (readResult = av_read_frame(context, packet.get())) == 0)
   {
-    if (const auto it{toScan.find(packet->stream_index)}; it != toScan.end())
+    SCAN_TIMERS::CWithin scanTimer{"access units"}; // TEMP
+    while (!toScan.empty() && (readResult = av_read_frame(context, packet.get())) == 0)
     {
-      const auto& [codec, videoInfo]{it->second};
-      if (ParseNAL({reinterpret_cast<std::byte*>(packet->data), static_cast<size_t>(packet->size)},
-                   codec, videoInfo))
-        toScan.erase(it);
+      if (const auto it{toScan.find(packet->stream_index)}; it != toScan.end())
+      {
+        const auto& [codec, videoInfo]{it->second};
+        if (ParseNAL(
+                {reinterpret_cast<std::byte*>(packet->data), static_cast<size_t>(packet->size)},
+                codec, videoInfo))
+          toScan.erase(it);
+      }
+      av_packet_unref(packet.get());
     }
-    av_packet_unref(packet.get());
   }
   // Not the end of what is read of the clip, but a read to try again
   if (readResult == AVERROR(ENOMEM))
@@ -1081,6 +1118,7 @@ bool CM2TSParser::GetStreamsFromFile(const std::string& path,
                                      const std::string& clipExtension,
                                      StreamMap& streams)
 {
+  SCAN_TIMERS::CTimer scanTimer{"read streams"};
   // The clip's streams on their own, so that its Dolby Vision streams are taken together and not
   // with those of another clip the map already had. They replace the streams of the same PIDs,
   // the enhancement layer's too.

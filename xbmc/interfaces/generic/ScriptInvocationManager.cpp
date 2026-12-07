@@ -20,6 +20,7 @@
 #include "interfaces/generic/ScriptRunner.h"
 #include "threads/SystemClock.h"
 #include "utils/FileUtils.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
@@ -321,6 +322,7 @@ int CScriptInvocationManager::GetReusablePluginHandle(const std::string& script)
     // A caller that has stopped waits no longer, and starts no run (CRunningScriptsHandler)
     if (CScriptRunner::CAbandonWhen::IsSet())
       return -1;
+    SCAN_TIMERS::CTimer scanTimer{"wait for the show's interpreter"};
     m_released.wait_for(lock, RELEASE_POLL);
   }
 

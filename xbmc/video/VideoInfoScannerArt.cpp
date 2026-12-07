@@ -28,6 +28,7 @@
 #include "utils/ArtUtils.h"
 #include "utils/FileExtensionProvider.h"
 #include "utils/ItemProperties.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -289,6 +290,7 @@ void CVideoInfoScannerArt::GetArtwork(CFileItem* pItem,
                                       UseRemoteArtWithLocalScraper useRemoteArt /* = yes */,
                                       const CFileItem* mediaItem /* = nullptr */) const
 {
+  SCAN_TIMERS::CTimer scanTimer{"art"};
   const auto settings{CServiceBroker::GetSettingsComponent()->GetSettings()};
   int artLevel = settings->GetInt(CSettings::SETTING_VIDEOLIBRARY_ARTWORK_LEVEL);
   if (artLevel == CSettings::VIDEOLIBRARY_ARTWORK_LEVEL_NONE)
@@ -519,6 +521,7 @@ void CVideoInfoScannerArt::GetSeasonThumbs(const CVideoInfoTag& show,
                                            UseRemoteArtWithLocalScraper useRemoteArt /* = yes */,
                                            KODI::REGEXP::RegExpCache* cache /* = nullptr*/)
 {
+  SCAN_TIMERS::CTimer scanTimer{"season art"};
   int artLevel = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
       CSettings::SETTING_VIDEOLIBRARY_ARTWORK_LEVEL);
   bool addAll = artLevel == CSettings::VIDEOLIBRARY_ARTWORK_LEVEL_ALL;
@@ -689,6 +692,7 @@ void CVideoInfoScannerArt::FetchActorThumbs(
   if (actors.empty())
     return;
 
+  SCAN_TIMERS::CTimer scanTimer{"actor thumbs"};
   const auto listed{GetActorThumbs(actorsDir)};
   const auto& [thumbs, listedHashes]{*listed};
 

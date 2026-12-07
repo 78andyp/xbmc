@@ -25,6 +25,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/TimeUtils.h"
 #include "utils/URIUtils.h"
@@ -113,8 +114,7 @@ const SmbThreadFunctions PTHREAD_FUNCTIONS{
       if (!lock)
         return 0;
       auto* mutex = static_cast<pthread_mutex_t*>(lock);
-      return lockType == SMB_THREAD_UNLOCK ? pthread_mutex_unlock(mutex)
-                                           : pthread_mutex_lock(mutex);
+      return lockType == SMB_THREAD_UNLOCK ? pthread_mutex_unlock(mutex) : pthread_mutex_lock(mutex);
     },
     [](const char*, void** key, const char*) -> int
     {
@@ -154,7 +154,8 @@ bool TurnOnThreadSupport()
 #endif
   // Where Samba is shared, the util library is loaded with libsmbclient but not linked to Kodi
   if (!setFunctions)
-    setFunctions = reinterpret_cast<SetFunctions>(dlsym(RTLD_DEFAULT, "smb_thread_set_functions"));
+    setFunctions =
+        reinterpret_cast<SetFunctions>(dlsym(RTLD_DEFAULT, "smb_thread_set_functions"));
 
   if (!setFunctions)
   {
@@ -163,11 +164,10 @@ bool TurnOnThreadSupport()
   }
   if (const int result = setFunctions(&PTHREAD_FUNCTIONS); result != 0)
   {
-    CLog::Log(
-        LOGERROR,
-        "SMB: libsmbclient's thread support couldn't be turned on ({}), it takes one call at a "
-        "time",
-        result);
+    CLog::Log(LOGERROR,
+              "SMB: libsmbclient's thread support couldn't be turned on ({}), it takes one call at a "
+              "time",
+              result);
     return false;
   }
   CLog::Log(LOGINFO, "SMB: libsmbclient takes calls on several threads at once");
@@ -232,48 +232,50 @@ public:
   SMBCFILE* Open(CSmbContext& context, const std::string& path, int flags) override
   {
     SMBCFILE* file = nullptr;
-    smb.Call(context,
+    smb.Call(context, "CSMBFile::Open",
              [&](SMBCCTX* c) { file = smbc_getFunctionOpen(c)(c, path.c_str(), flags, 0); });
     return file;
   }
   SMBCFILE* Create(CSmbContext& context, const std::string& path) override
   {
     SMBCFILE* file = nullptr;
-    smb.Call(context, [&](SMBCCTX* c) { file = smbc_getFunctionCreat(c)(c, path.c_str(), 0); });
+    smb.Call(context, "CSMBFile::Create",
+             [&](SMBCCTX* c) { file = smbc_getFunctionCreat(c)(c, path.c_str(), 0); });
     return file;
   }
   int Close(CSmbContext& context, SMBCFILE* file) override
   {
     int result = -1;
     // made one at a time, as libsmbclient lets go of the file's connection where closing it fails
-    smb.Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionClose(c)(c, file); });
+    smb.Call(context, "CSMBFile::Close",
+             [&](SMBCCTX* c) { result = smbc_getFunctionClose(c)(c, file); });
     return result;
   }
   ssize_t Read(CSmbContext& context, SMBCFILE* file, void* buffer, size_t size) override
   {
     ssize_t result = -1;
-    smb.CallOnOpenFile(context, [&](SMBCCTX* c)
-                       { result = smbc_getFunctionRead(c)(c, file, buffer, size); });
+    smb.CallOnOpenFile(context, "CSMBFile::Read",
+                       [&](SMBCCTX* c) { result = smbc_getFunctionRead(c)(c, file, buffer, size); });
     return result;
   }
   ssize_t Write(CSmbContext& context, SMBCFILE* file, const void* buffer, size_t size) override
   {
     ssize_t result = -1;
-    smb.CallOnOpenFile(context, [&](SMBCCTX* c)
-                       { result = smbc_getFunctionWrite(c)(c, file, buffer, size); });
+    smb.CallOnOpenFile(context, "CSMBFile::Write",
+                       [&](SMBCCTX* c) { result = smbc_getFunctionWrite(c)(c, file, buffer, size); });
     return result;
   }
   int64_t Seek(CSmbContext& context, SMBCFILE* file, int64_t offset, int whence) override
   {
     int64_t result = -1;
-    smb.CallOnOpenFile(context, [&](SMBCCTX* c)
+    smb.CallOnOpenFile(context, "CSMBFile::Seek", [&](SMBCCTX* c)
                        { result = smbc_getFunctionLseek(c)(c, file, offset, whence); });
     return result;
   }
   int Stat(CSmbContext& context, const std::string& path, struct stat* buffer) override
   {
     int result = -1;
-    smb.Call(context,
+    smb.Call(context, "CSMBFile::Stat",
              [&](SMBCCTX* c) { result = smbc_getFunctionStat(c)(c, path.c_str(), buffer); });
     return result;
   }
@@ -281,19 +283,21 @@ public:
   {
     int result = -1;
     // made one at a time, as libsmbclient parses and resolves the file's path again for it
-    smb.Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionFstat(c)(c, file, buffer); });
+    smb.Call(context, "CSMBFile::FStat",
+             [&](SMBCCTX* c) { result = smbc_getFunctionFstat(c)(c, file, buffer); });
     return result;
   }
   int Unlink(CSmbContext& context, const std::string& path) override
   {
     int result = -1;
-    smb.Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionUnlink(c)(c, path.c_str()); });
+    smb.Call(context, "CSMBFile::Unlink",
+             [&](SMBCCTX* c) { result = smbc_getFunctionUnlink(c)(c, path.c_str()); });
     return result;
   }
   int Rename(CSmbContext& context, const std::string& from, const std::string& to) override
   {
     int result = -1;
-    smb.Call(context, [&](SMBCCTX* c)
+    smb.Call(context, "CSMBFile::Rename", [&](SMBCCTX* c)
              { result = smbc_getFunctionRename(c)(c, from.c_str(), c, to.c_str()); });
     return result;
   }
@@ -1114,7 +1118,7 @@ CSmbContextLease CSMB::GetContext(const CURL& url)
   // the share asked again
   if (!reached && IsConnectionError(error))
   {
-    Call(*context, [&share](SMBCCTX* c) { DropShare(c, share); });
+    Call(*context, "CSMB::DropShare", [&share](SMBCCTX* c) { DropShare(c, share); });
     reached = TakesSession(*context, url, &error);
   }
   if (reached)
@@ -1191,7 +1195,8 @@ bool CSMB::TakesSession(CSmbContext& context, const CURL& url, int* error)
 
   struct stat info = {};
   int result = -1;
-  Call(context, [&](SMBCCTX* c) { result = smbc_getFunctionStat(c)(c, encoded.c_str(), &info); });
+  Call(context, "CSMB::TakesSession",
+       [&](SMBCCTX* c) { result = smbc_getFunctionStat(c)(c, encoded.c_str(), &info); });
   if (result != 0 && error)
     *error = errno;
   return result == 0;
@@ -1202,17 +1207,22 @@ bool CSMB::CallsOneAtATime() const
   return !m_threadSupport || m_loggingContexts > 0 || m_sambaLogLevel > 0;
 }
 
-void CSMB::Call(CSmbContext& context, const std::function<void(SMBCCTX*)>& call)
+void CSMB::Call(CSmbContext& context,
+                const char* function,
+                const std::function<void(SMBCCTX*)>& call)
 {
-  MakeCall(context, call, false);
+  MakeCall(context, function, call, false);
 }
 
-void CSMB::CallOnOpenFile(CSmbContext& context, const std::function<void(SMBCCTX*)>& call)
+void CSMB::CallOnOpenFile(CSmbContext& context,
+                          const char* function,
+                          const std::function<void(SMBCCTX*)>& call)
 {
-  MakeCall(context, call, true);
+  MakeCall(context, function, call, true);
 }
 
 void CSMB::MakeCall(CSmbContext& context,
+                    const char* function,
                     const std::function<void(SMBCCTX*)>& call,
                     bool onOpenFile)
 {
@@ -1227,15 +1237,15 @@ void CSMB::MakeCall(CSmbContext& context,
     if (!beside)
       EndCallBeside();
   }
-  std::unique_lock serial(*this, std::defer_lock);
+  SCAN_TIMERS::CTimedLock serial(*this, std::defer_lock, "smb", function);
   if (!beside && CallsOneAtATime())
     serial.lock();
   // Every other call takes its turn under the calls lock, whether or not all are made one at a time,
   // so that none is made beside another as that changes. The turn is taken after the context's lock,
   // for the call alone, and waited for without the context's lock, so that a call making room for a
   // connection may evict from the context of one waiting (MakeRoom()).
-  std::unique_lock lock(context, std::defer_lock);
-  std::unique_lock calls(m_callsLock, std::defer_lock);
+  SCAN_TIMERS::CTimedLock lock(context, std::defer_lock, "smb context", function);
+  SCAN_TIMERS::CTimedLock calls(m_callsLock, std::defer_lock, "smb calls", function);
   while (true)
   {
     lock.lock();
@@ -1368,9 +1378,9 @@ void CSMB::WriteConfig(const std::string& home)
 
 std::shared_ptr<CSmbContext> CSMB::NewContext(const std::string& key)
 {
-  std::unique_lock lock(*this);
+  SCAN_TIMERS::CTimedLock lock(*this, "smb", "CSMB::NewContext");
   // libsmbclient's setup is the process's, so a context isn't made during another's call
-  std::unique_lock calls(m_callsLock);
+  SCAN_TIMERS::CTimedLock calls(m_callsLock, "smb calls", "CSMB::NewContext");
 
   const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
 
@@ -1494,8 +1504,8 @@ void CSMB::FreeContext(SMBCCTX* context)
   // every call meanwhile, and counted as one, so that a context made to log waits for it
   // (NewContext()). Where all calls are made one at a time, it takes its turn too. Freeing the
   // context takes its turn, as libsmbclient tears down there what it set up for the context.
-  std::unique_lock lock(*this, std::defer_lock);
-  std::unique_lock calls(m_callsLock, std::defer_lock);
+  SCAN_TIMERS::CTimedLock lock(*this, std::defer_lock, "smb", "CSMB::FreeContext");
+  SCAN_TIMERS::CTimedLock calls(m_callsLock, std::defer_lock, "smb calls", "CSMB::FreeContext");
   ++m_callsBeside;
   const bool beside = !CallsOneAtATime();
   if (!beside)
@@ -1594,7 +1604,7 @@ size_t CSMB::GetMostConnections(const CURL& url)
 size_t CSMB::GetCachedServers(const CURL& url)
 {
   const std::string key = GetServerKey(GetResolvedUrl(url));
-  std::unique_lock lock(*this);
+  SCAN_TIMERS::CTimedLock lock(*this, "smb", "CSMB::GetCachedServers");
   const auto entry = g_budgets.find(key);
   if (entry == g_budgets.end())
     return 0;
@@ -1685,7 +1695,7 @@ CSMBFile::~CSMBFile()
 
 int64_t CSMBFile::GetPosition()
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::GetPosition");
   if (!m_file)
     return -1;
   return m_fileOperations.Seek(*m_context, m_file, 0, SEEK_CUR);
@@ -1693,7 +1703,7 @@ int64_t CSMBFile::GetPosition()
 
 int64_t CSMBFile::GetLength()
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::GetLength");
   if (!m_file && !m_reopenOnNextRead)
     return -1;
   return m_fileSize;
@@ -1711,7 +1721,7 @@ bool CSMBFile::Open(const CURL& url)
     return false;
   }
 
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::Open");
 
   // Keep the URL used for reconnects password-free. Explicit credentials are
   // copied to the password manager after the initial open succeeds.
@@ -1807,7 +1817,7 @@ int CSMBFile::Stat(struct __stat64* buffer)
 {
   struct stat tmpBuffer = {};
 
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::Stat");
   if (!m_file)
     return -1;
   int iResult = m_fileOperations.FStat(*m_context, m_file, &tmpBuffer);
@@ -1838,7 +1848,7 @@ int CSMBFile::Truncate(int64_t size)
  * This would force us to be dependant on SMBv3.2 which is GPLv3
  * This is only used by the TagLib writers, which are not currently in use
  * So log and warn until we implement TagLib writing & can re-implement this better.
-  std::unique_lock lock(smb); // Init not called since it has to be "inited" by now
+  SCAN_TIMERS::CTimedLock lock(smb, "smb", "CSMBFile::Truncate"); // Init not called since it has to be "inited" by now
 
 #if defined(TARGET_ANDROID)
   int iResult = 0;
@@ -1968,7 +1978,7 @@ bool CSMBFile::ReopenAtPositionLocked(int64_t offset,
 
 void CSMBFile::ReleaseContextIfDone()
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::ReleaseContextIfDone");
   if (!m_file && !m_reopenEnabled)
     m_context.Reset();
 }
@@ -1984,7 +1994,7 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
   // libsmbclient always return "-1" if called with null buffer
   // regardless of buffer size.
   // To overcome this, force return "0" in that case.
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::Read");
   if (uiBufSize == 0 && lpBuf == NULL)
     return !m_file ? -1 : 0;
 
@@ -2055,9 +2065,22 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
     return result;
   };
 
-  ssize_t bytesRead = readLocked();
+  ssize_t bytesRead;
+  {
+    // TEMP: the reads of the share, by the timer they run inside, and by the probe's step
+    SCAN_TIMERS::CWithin smbRead{"smb read"};
+    SCAN_TIMERS::CProbeRead probeRead;
+    bytesRead = readLocked();
+    probeRead.Done(bytesRead, failedReadOffset >= 16 * 1024 * 1024);
+  }
   if (bytesRead > 0)
   {
+    SCAN_TIMERS::CountWithin("smb read bytes", static_cast<size_t>(bytesRead));
+    if (failedReadOffset >= 16 * 1024 * 1024)
+    {
+      SCAN_TIMERS::CountWithin("smb reads past 16 MB", 1);
+      SCAN_TIMERS::CountWithin("smb read bytes past 16 MB", static_cast<size_t>(bytesRead));
+    }
     m_readPosition += bytesRead;
     ResetRecoveryStateLocked();
     return bytesRead;
@@ -2226,7 +2249,9 @@ ssize_t CSMBFile::Read(void* lpBuf, size_t uiBufSize)
 int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
 {
   const CAtExit releaseIfDone{[this] { ReleaseContextIfDone(); }};
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::Seek");
+  SCAN_TIMERS::CountWithin("smb seeks", 1);
+  SCAN_TIMERS::ProbeSeek();
   if (m_file && !m_reopenEnabled)
     return m_fileOperations.Seek(*m_context, m_file, iFilePosition, iWhence);
 
@@ -2255,8 +2280,8 @@ int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
   if (m_file)
   {
     int64_t resolvedPosition = -1;
-    const SeekStatus seekStatus =
-        SeekFileExactly(m_fileOperations, *m_context, m_file, seekFromEnd ? iFilePosition : target,
+    const SeekStatus seekStatus = SeekFileExactly(
+        m_fileOperations, *m_context, m_file, seekFromEnd ? iFilePosition : target,
                         seekFromEnd ? SEEK_END : SEEK_SET, resolvedPosition);
     if (seekStatus == SeekStatus::SUCCESS)
     {
@@ -2381,7 +2406,7 @@ int64_t CSMBFile::Seek(int64_t iFilePosition, int iWhence)
 
 void CSMBFile::Close()
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::Close");
 
   SMBCFILE* const file = m_file;
   m_file = nullptr;
@@ -2402,7 +2427,7 @@ void CSMBFile::Close()
 
 ssize_t CSMBFile::Write(const void* lpBuf, size_t uiBufSize)
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::Write");
   if (!m_file)
     return -1;
 
@@ -2453,7 +2478,7 @@ bool CSMBFile::OpenForWrite(const CURL& url, bool bOverWrite)
     return false;
 
   std::string strFileName = GetAuthenticatedPath(m_fileOperations.Resolve(url));
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb file", "CSMBFile::OpenForWrite");
   CSmbContextLease context = m_fileOperations.GetContext(url);
   if (!context)
     return false;

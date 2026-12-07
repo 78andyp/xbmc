@@ -113,14 +113,18 @@ public:
    is, and where all calls are (CallsOneAtATime()), this lock too. The call waits for its turn
    without its context's lock. errno is as call left it.
    */
-  void Call(CSmbContext& context, const std::function<void(SMBCCTX*)>& call);
+  void Call(CSmbContext& context,
+            const char* function,
+            const std::function<void(SMBCCTX*)>& call);
 
   /*!
    \brief Runs a read, write or seek of a file already open on context, as Call() does but beside
    other calls: it uses the file's connection and nothing of the process's. Where all calls are made
    one at a time (CallsOneAtATime()), it takes its turn too.
    */
-  void CallOnOpenFile(CSmbContext& context, const std::function<void(SMBCCTX*)>& call);
+  void CallOnOpenFile(CSmbContext& context,
+                      const char* function,
+                      const std::function<void(SMBCCTX*)>& call);
 
   /*!
    \brief Whether libsmbclient's calls are made one at a time, whatever their context: where it has
@@ -142,7 +146,10 @@ public:
 private:
   class CMaintenanceJob;
   //! Call() and CallOnOpenFile(): the latter is made beside others, unless all are made one at a time
-  void MakeCall(CSmbContext& context, const std::function<void(SMBCCTX*)>& call, bool onOpenFile);
+  void MakeCall(CSmbContext& context,
+                const char* function,
+                const std::function<void(SMBCCTX*)>& call,
+                bool onOpenFile);
   //! A read, write or seek made beside other calls has ended
   void EndCallBeside();
   void CloseIdleContexts();

@@ -27,9 +27,12 @@
 #include "playlists/PlayListFileItemClassify.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
+
+#include <optional>
 
 using namespace KODI;
 using namespace XFILE;
@@ -156,9 +159,19 @@ bool CDirectory::GetDirectory(const CURL& url, CFileItemList &items, const std::
 
 bool CDirectory::GetDirectory(const CURL& url, CFileItemList &items, const CHints &hints)
 {
+  SCAN_TIMERS::CListingTimer scanTimer{url.IsProtocol("plugin")};
   CURL realURL = URIUtils::SubstitutePath(url);
-  std::shared_ptr<IDirectory> pDirectory(CDirectoryFactory::Create(realURL));
-  return CDirectory::GetDirectory(url, pDirectory, items, hints);
+  std::shared_ptr<IDirectory> pDirectory;
+  {
+    SCAN_TIMERS::CWithin createTimer{"create"};
+    pDirectory.reset(CDirectoryFactory::Create(realURL));
+  }
+  const bool result{CDirectory::GetDirectory(url, pDirectory, items, hints)};
+  {
+    SCAN_TIMERS::CWithin destroyTimer{"destroy"};
+    pDirectory.reset();
+  }
+  return result;
 }
 
 bool CDirectory::GetDirectory(const CURL& url,
@@ -173,8 +186,13 @@ bool CDirectory::GetDirectory(const CURL& url,
       return false;
 
     // check our cache for this path
-    if (g_directoryCache.GetDirectory(realURL, items,
-                                      (hints.flags & DIR_FLAG_READ_CACHE) == DIR_FLAG_READ_CACHE))
+    bool cached{false};
+    {
+      SCAN_TIMERS::CWithin cacheTimer{"cache"};
+      cached = g_directoryCache.GetDirectory(
+          realURL, items, (hints.flags & DIR_FLAG_READ_CACHE) == DIR_FLAG_READ_CACHE);
+    }
+    if (cached)
       items.SetURL(url);
     else
     {
@@ -257,6 +275,7 @@ bool CDirectory::GetDirectory(const CURL& url,
         g_directoryCache.SetDirectory(realURL, items, pDirectory->GetCacheType(url));
     }
 
+    std::optional<SCAN_TIMERS::CWithin> filterTimer{std::in_place, "filter"};
     // now filter for allowed files
     if (!pDirectory->AllowAll())
     {
@@ -272,11 +291,16 @@ bool CDirectory::GetDirectory(const CURL& url,
                { return item->GetProperty("file:hidden").asBoolean(); });
     }
 
+    filterTimer.reset();
+
     //  Should any of the files we read be treated as a directory?
     //  Disable for database folders, as they already contain the extracted items
     if (!(hints.flags & DIR_FLAG_NO_FILE_DIRS) && !MUSIC::IsMusicDb(items) &&
         !VIDEO::IsVideoDb(items) && !PLAYLIST::IsSmartPlayList(items))
+    {
+      SCAN_TIMERS::CWithin fileDirsTimer{"file dirs"};
       FilterFileDirectories(items, hints.mask);
+    }
 
     // Correct items for path substitution
     const std::string pathToUrl(url.Get());

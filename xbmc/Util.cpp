@@ -36,6 +36,7 @@
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIPolicy.h"
 #include "utils/URIUtils.h"
@@ -2337,6 +2338,7 @@ void CUtil::ScanForExternalSubtitles(const std::string& strMovie,
                                      int listingFlags /* = 0 */,
                                      CFolderListings* listings /* = nullptr */)
 {
+  SCAN_TIMERS::CTimer scanTimer{"subtitles"};
   auto start = std::chrono::steady_clock::now();
 
   CFileItem item(strMovie, false);

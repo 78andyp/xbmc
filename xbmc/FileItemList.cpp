@@ -29,6 +29,7 @@
 #include "utils/ItemProperties.h"
 #include "utils/Random.h"
 #include "utils/RegExp.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -718,6 +719,7 @@ std::string GetStackVolume(std::string_view volume)
 
 void CFileItemList::Stack()
 {
+  SCAN_TIMERS::CTimer scanTimer{"stack"};
   std::unique_lock lock(m_lock);
 
   // not allowed here

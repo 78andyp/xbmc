@@ -16,6 +16,7 @@
 #include "settings/SettingsComponent.h"
 #include "threads/Thread.h"
 #include "utils/MemUtils.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
@@ -207,6 +208,7 @@ bool CScanLookups::CRun::HandBack(size_t end,
         if (goOn)
         {
           const auto waiting{CScanStats::Clock::now()};
+          SCAN_TIMERS::CTimer scanTimer{"wait for a look-up"};
           while (!m_changed.wait_for(guard, std::chrono::milliseconds(100), ready))
             ;
           lookedUp = m_done[index];
@@ -239,6 +241,7 @@ bool CScanLookups::CRun::HandBack(size_t end,
 
 void CScanLookups::CRun::Work()
 {
+  SCAN_TIMERS::CThreadKind kind{"look-up"};
   while (true)
   {
     size_t index;
@@ -468,6 +471,8 @@ public:
 private:
   bool Take(size_t place)
   {
+    SCAN_TIMERS::CTimer scanTimer{place == 0 ? "wait for a probe slot"
+                                             : "wait for a probe slot (ahead)"};
     const size_t slots{CScanProbes::ProbesAtOnce()};
     std::unique_lock lock(m_lock);
     const auto waiting{m_waiting.insert(place)};
@@ -551,7 +556,10 @@ bool CScanProbes::Run(const std::string& path, const std::function<bool()>& prob
   std::optional<CServerTurns::CTurn> turn;
   if (atOnce > 0)
   {
-    turn.emplace(serverTurns, SmbServerOf(path), atOnce);
+    {
+      SCAN_TIMERS::CTimer scanTimer{"wait for a turn"};
+      turn.emplace(serverTurns, SmbServerOf(path), atOnce);
+    }
     // As for a slot, a look-up gives up where its scan stopped while it waited
     if (!turn->Taken() || (lookUpStop && *lookUpStop))
       return false;
@@ -673,6 +681,7 @@ bool CScanReadAhead::Take(const std::string& item)
   // Those let go of above leave room for another to be read meanwhile
   m_changed.notify_all();
   const auto waiting{CScanStats::Clock::now()};
+  SCAN_TIMERS::CTimer scanTimer{"wait for a disc"};
   m_changed.wait(lock, [&taken] { return taken->state == State::READ; });
   if (auto* stats{CScanStats::Current()})
     stats->AddDiscWait(CScanStats::Clock::now() - waiting);
@@ -712,23 +721,32 @@ void CScanReadAhead::Stop()
 
 void CScanReadAhead::Work()
 {
+  SCAN_TIMERS::CThreadKind kind{"disc reader"};
   // What a read needs of the thread, which lives as long as the thread does
   const std::shared_ptr<void> scope{m_readerScope ? m_readerScope() : nullptr};
   std::unique_lock lock(m_lock);
   while (true)
   {
     auto next{m_items.end()};
-    m_changed.wait(lock,
-                   [this, &next]
-                   {
-                     if (m_stopping)
-                       return true;
-                     next = std::ranges::find_if(m_items, [](const Item& queued)
-                                                 { return queued.state == State::QUEUED; });
-                     return next != m_items.end() && m_held < m_ahead;
-                   });
+    // TEMP: timed by why the reader waits: no disc to read, or as many read ahead as may be
+    while (!m_stopping)
+    {
+      next = std::ranges::find_if(m_items, [](const Item& queued)
+                                  { return queued.state == State::QUEUED; });
+      if (next != m_items.end() && m_held < m_ahead)
+        break;
+      SCAN_TIMERS::CTimer scanTimer{next == m_items.end() ? "wait for a disc to read"
+                                                          : "wait for the scan to take its discs"};
+      m_changed.wait(lock);
+    }
     if (m_stopping)
       return;
+
+    // TEMP: how many discs are being read as each starts
+    SCAN_TIMERS::Count(
+        "discs read at once: " +
+            std::to_string(1 + std::ranges::count(m_items, State::READING, &Item::state)),
+        1);
 
     // Being read, it stays in the list until read, so the iterator does too
     next->state = State::READING;

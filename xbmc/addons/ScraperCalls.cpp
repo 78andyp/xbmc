@@ -8,6 +8,8 @@
 
 #include "ScraperCalls.h"
 
+#include "utils/ScanTimers.h"
+
 #include <utility>
 
 namespace ADDON
@@ -57,6 +59,8 @@ CScraperCalls::CTurn::CTurn() : m_calls(t_gate)
 
   std::unique_lock lock(m_calls->m_lock);
   const size_t place{m_calls->m_placeOf ? m_calls->m_placeOf() : 0};
+  SCAN_TIMERS::CTimer scanTimer{place > 0 ? "wait for a scraper place (ahead)"
+                                          : "wait for a scraper place"};
   const auto waiting{m_calls->m_waiting.insert(place)};
   m_calls->m_freed.wait(lock,
                         [this, place] {

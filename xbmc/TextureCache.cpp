@@ -26,6 +26,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/Crc32.h"
 #include "utils/Mime.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -86,6 +87,9 @@ void CTextureCache::CCachingQueue::OnJobComplete(unsigned int jobID, bool succes
     m_cache.OnCachingComplete(success, static_cast<CTextureCacheJob*>(job));
   CJobQueue::OnJobComplete(jobID, success, job);
   m_cache.FeedDeferredImages();
+  // TEMP: memory as the images a scan queued are cached. Once the deferred images found cached
+  // already have been taken off what is left
+  SCAN_TIMERS::ImageCached();
 
   // A backlog as a scan leaves is logged as it is cached, a few images as browsing finds them not
   size_t cached{0};
@@ -184,7 +188,10 @@ std::string CTextureCache::CheckCachedImage(const std::string &url, bool &needsR
 void CTextureCache::BackgroundCacheImage(const std::string& url, const std::string& knownHash)
 {
   if (std::unique_ptr<CTextureCacheJob> job{MakeCacheJob(url, knownHash)})
+  {
     m_cachingQueue.Queue(job.release());
+    SCAN_TIMERS::ImageQueued(); // TEMP
+  }
 }
 
 std::unique_ptr<CTextureCacheJob> CTextureCache::MakeCacheJob(const std::string& url,
@@ -211,6 +218,8 @@ void CTextureCache::DeferCacheImages(std::vector<ImageToCache> images)
 {
   {
     std::unique_lock lock(m_deferredSection);
+    // TEMP: counted among the images to cache as the scan's art is queued
+    SCAN_TIMERS::g_imagesQueued += static_cast<int64_t>(images.size());
     std::ranges::move(images, std::back_inserter(m_deferredImages));
   }
   FeedDeferredImages();
@@ -238,7 +247,12 @@ void CTextureCache::FeedDeferredImages()
     std::unique_ptr<CTextureCacheJob> job{MakeCacheJob(image.url, image.knownHash)};
     lock.lock();
     if (job && deinitialized == m_deinitialized)
+    {
       m_cachingQueue.Queue(job.release());
+      SCAN_TIMERS::ImageQueued(); // TEMP
+    }
+    // TEMP: counted again as it was queued, if it was
+    --SCAN_TIMERS::g_imagesQueued;
   }
   m_feeding = false;
 }

@@ -22,6 +22,7 @@
 #include "pvr/utils/PVRStreamUtils.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
@@ -62,6 +63,7 @@ bool CDVDFileInfo::GetFileDuration(const std::string& path,
                                    int& duration,
                                    unsigned int fileFlags /* = 0 */)
 {
+  SCAN_TIMERS::CTimer scanTimer{"probe"};
   std::unique_ptr<CDVDDemux> demux;
 
   CFileItem item(path, false);
@@ -485,6 +487,7 @@ bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem,
                                         unsigned int fileFlags /* = 0 */,
                                         CFolderListings* listings /* = nullptr */)
 {
+  SCAN_TIMERS::CTimer scanTimer{"probe"};
   if (!pItem)
     return false;
 
@@ -510,24 +513,36 @@ bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem,
   if (URIUtils::IsStack(playablePath))
     playablePath = XFILE::CStackDirectory::GetFirstStackedFile(playablePath);
 
+  // TEMP: one line a probe, with its steps' times and reads
+  SCAN_TIMERS::CProbeLog probeLog{CURL::GetRedacted(playablePath)};
   CFileItem item(playablePath, false);
   item.SetMimeTypeForInternetFile();
   auto pInputStream = CDVDFactoryInputStream::CreateInputStream(NULL, item, false, fileFlags);
   if (!pInputStream)
     return false;
 
-  if (pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) || !pInputStream->Open())
-  {
+  if (pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
     return false;
+  {
+    SCAN_TIMERS::CWithin openTimer{"open file"};
+    SCAN_TIMERS::CProbeStep probeStep{"open"};
+    if (!pInputStream->Open())
+      return false;
   }
+  probeLog.SetSize(pInputStream->GetLength());
 
   CDVDDemux* pDemuxer = CDVDFactoryDemuxer::CreateDemuxer(pInputStream, true);
   if (pDemuxer)
   {
     // Filled locally and published once, as the item may be shown while its streams are probed
     CStreamDetails details;
-    bool retVal =
-        DemuxerToStreamDetails(pInputStream, pDemuxer, details, strFileNameAndPath, fileFlags);
+    bool retVal;
+    {
+      SCAN_TIMERS::CWithin detailsTimer{"stream details"};
+      SCAN_TIMERS::CProbeStep probeStep{"details"};
+      retVal =
+          DemuxerToStreamDetails(pInputStream, pDemuxer, details, strFileNameAndPath, fileFlags);
+    }
     if (probed)
       *probed = details;
 

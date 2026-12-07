@@ -36,6 +36,7 @@
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoInfoTag.h"
+#include "utils/ScanTimers.h"
 
 #include <algorithm>
 #include <chrono>
@@ -98,6 +99,7 @@ std::string GetCachePath(const CURL& url, const std::string& realPath)
 //! while its index or image is unchanged
 void CheckCachedDisc(const std::string& cachePath, const std::string& discFile)
 {
+  SCAN_TIMERS::CTimer scanTimer{"check disc"};
   const std::string fingerprint{CBlurayDiscCache::GetFingerprint(discFile)};
   if (!fingerprint.empty())
     CServiceBroker::GetBlurayDiscCache()->CheckDisc(cachePath, fingerprint);
@@ -145,6 +147,7 @@ bool GetPlaylistInfoFromDisc(const CURL& url,
                              PlaylistInformation& playlistInformation,
                              std::map<unsigned int, ClipInformation>& clipCache)
 {
+  SCAN_TIMERS::CTimer scanTimer{"read playlists"};
   BlurayPlaylistInformation bpi;
   if (!GetPlaylistInfoFromCache(url, realPath, playlist, streamDetails, bpi, clipCache))
     return false;
@@ -178,6 +181,7 @@ bool GetPlaylistsFromDisc(const CURL& url,
                           std::vector<PlaylistInformation>& playlists,
                           std::map<unsigned int, ClipInformation>& clipCache)
 {
+  SCAN_TIMERS::CTimer scanTimer{"list playlists"};
   const CURL url2{URIUtils::AddFileToFolder(url.GetHostName(), "BDMV", "PLAYLIST", "")};
   CDirectory::CHints hints;
   // Only the names are needed, each playlist being read in full below
@@ -498,6 +502,7 @@ bool CBlurayDirectory::GetPlaylistsInformation(const CURL& url,
                                                PlaylistMap& playlists,
                                                std::map<unsigned int, ClipInformation>& clipCache)
 {
+  SCAN_TIMERS::CTimer scanTimer{"disc information"};
   try
   {
     // Check cache
@@ -731,6 +736,7 @@ std::string CBlurayDirectory::GetDiscInfoString(DiscInfo info)
 
 bool CBlurayDirectory::GetDirectory(const CURL& url, CFileItemList& items)
 {
+  SCAN_TIMERS::CTimer scanTimer{"bluray directory"};
   Dispose();
   m_url = url;
 
@@ -1024,6 +1030,7 @@ bool CBlurayDirectory::EnsureBlurayOpen()
 
 bool CBlurayDirectory::HasMenuSupport()
 {
+  SCAN_TIMERS::CTimer scanTimer{"menu support"};
   const std::string path{GetCachePath(m_url, m_realPath)};
 
   if (bool menuSupport{false};
@@ -1047,6 +1054,7 @@ bool CBlurayDirectory::HasMenuSupport()
 bool CBlurayDirectory::GetProjectInformation(const PlaylistMap& playlists,
                                              ProjectInformation& information) const
 {
+  SCAN_TIMERS::CTimer scanTimer{"project"};
   const std::string path{GetCachePath(m_url, m_realPath)};
 
   if (CServiceBroker::GetBlurayDiscCache()->GetProject(path, information))

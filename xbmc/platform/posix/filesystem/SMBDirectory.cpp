@@ -29,6 +29,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
@@ -114,7 +115,7 @@ bool CSMBDirectory::GetDirectory(const CURL& url, CFileItemList& items)
   int closeResult = 0;
   int closeErrno = 0;
   smb.Call(
-      *context,
+      *context, "CSMBDirectory::GetDirectory",
       [&](SMBCCTX* c)
       {
         const libsmb_file_info* fi;
@@ -263,7 +264,8 @@ SMBCFILE* CSMBDirectory::OpenDir(CSmbContext& context, const CURL& url, std::str
 
   CLog::LogFC(LOGDEBUG, LOGSAMBA, "Using authentication url {}", CURL::GetRedacted(s));
 
-  smb.Call(context, [&](SMBCCTX* c) { dir = smbc_getFunctionOpendir(c)(c, s.c_str()); });
+  smb.Call(context, "CSMBDirectory::OpenDir",
+           [&](SMBCCTX* c) { dir = smbc_getFunctionOpendir(c)(c, s.c_str()); });
   const int openErrno = errno;
 
   while (!dir) /* only to avoid goto in following code */
@@ -318,7 +320,7 @@ bool CSMBDirectory::Create(const CURL& url2)
   if (!context)
     return false;
   int result = -1;
-  smb.Call(*context,
+  smb.Call(*context, "CSMBDirectory::Create",
            [&](SMBCCTX* c) { result = smbc_getFunctionMkdir(c)(c, strFileName.c_str(), 0); });
   bool success = (result == 0 || EEXIST == errno);
   if (!success)
@@ -337,7 +339,7 @@ bool CSMBDirectory::Remove(const CURL& url2)
   if (!context)
     return false;
   int result = -1;
-  smb.Call(*context,
+  smb.Call(*context, "CSMBDirectory::Remove",
            [&](SMBCCTX* c) { result = smbc_getFunctionRmdir(c)(c, strFileName.c_str()); });
 
   if (result != 0 && errno != ENOENT)
@@ -365,7 +367,8 @@ bool CSMBDirectory::Exists(const CURL& url2)
     if (!dir)
       return false;
 
-    smb.Call(*context, [&](SMBCCTX* c) { smbc_getFunctionClosedir(c)(c, dir); });
+    smb.Call(*context, "CSMBDirectory::Exists",
+             [&](SMBCCTX* c) { smbc_getFunctionClosedir(c)(c, dir); });
     return true;
   }
 
@@ -375,7 +378,7 @@ bool CSMBDirectory::Exists(const CURL& url2)
 
   struct stat info;
   int result = -1;
-  smb.Call(*context,
+  smb.Call(*context, "CSMBDirectory::Exists",
            [&](SMBCCTX* c) { result = smbc_getFunctionStat(c)(c, strFileName.c_str(), &info); });
   if (result != 0)
     return false;

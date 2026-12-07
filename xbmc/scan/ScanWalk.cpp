@@ -16,6 +16,7 @@
 #include "filesystem/File.h"
 #include "filesystem/IDirectory.h"
 #include "utils/Digest.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -134,6 +135,7 @@ std::shared_ptr<const CDirectorySnapshot> CDirectorySnapshot::Take(const std::st
   // no listing can be taken for another. The path, as a multipath can keep an entry's name while
   // changing its path. Whether an entry is hidden is part of it, as the scan leaves hidden files out
   // unless they are shown.
+  SCAN_TIMERS::CTimer scanTimer{"folder hash"};
   CDigest digest{CDigest::Type::MD5};
   for (const DirectoryEntry& entry : snapshot->m_entries)
   {
@@ -171,6 +173,7 @@ bool CDirectorySnapshot::HasFile(std::string_view name) const
 
 std::string CDirectorySnapshot::GetDiscPath() const
 {
+  SCAN_TIMERS::CTimer scanTimer{"find disc"};
   for (const std::string_view file : VIDEO::UTILS::GetOpticalMediaFiles())
   {
     const size_t slash{file.find('/')};

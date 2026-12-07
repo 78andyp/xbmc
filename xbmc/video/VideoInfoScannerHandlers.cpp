@@ -20,6 +20,7 @@
 #include "resources/ResourcesComponent.h"
 #include "scan/ScanLookups.h"
 #include "settings/AdvancedSettings.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -317,6 +318,9 @@ void CVideoInfoScanner::CTvShowScanHandler::LookUp(const ItemLookups& batch,
   m_scanner.LookUpShow(*(*batch.items)[static_cast<int>(i)], batch.bDirNames,
                        batch.candidates[i]->info2, batch.useLocal, {},
                        static_cast<ShowLookup&>(lookup));
+  // TEMP: its look-up is held until it is added
+  ++SCAN_TIMERS::g_showsHeld;
+  SCAN_TIMERS::SampleMemory((*batch.items)[static_cast<int>(i)]->GetLabel() + " looked up", false);
 }
 
 bool CVideoInfoScanner::CTvShowScanHandler::HandBack(ItemLookups& batch,
@@ -352,7 +356,9 @@ bool CVideoInfoScanner::CTvShowScanHandler::HandBack(ItemLookups& batch,
   {
     show->guide.reset();
     show->item = CFileItem{};
+    --SCAN_TIMERS::g_showsHeld;
   }
+  SCAN_TIMERS::SampleMemory(pItem->GetLabel() + " added", true);
   if (m_scanner.m_progressShows.erase(pItem->GetPath()))
   {
     m_scanner.m_progress.Finished(RemoveSubDirectories(m_scanner.m_pathsToScan, pItem->GetPath(),
