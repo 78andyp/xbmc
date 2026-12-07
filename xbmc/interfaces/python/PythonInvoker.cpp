@@ -32,6 +32,7 @@
 #include "threads/SystemClock.h"
 #include "utils/CharsetConverter.h"
 #include "utils/FileUtils.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
@@ -171,6 +172,7 @@ bool CPythonInvoker::execute(const std::string& script, std::vector<std::wstring
         return false;
       }
 
+      SCAN_TIMERS::CTimer scanTimer{"new interpreter"};
       PyEval_RestoreThread(m_mainThreadState);
       l_threadState = Py_NewInterpreter();
       PyEval_ReleaseThread(l_threadState);

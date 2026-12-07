@@ -16,6 +16,7 @@
 #include "filesystem/StackDirectory.h"
 #include "scan/ScanWalk.h"
 #include "utils/FileUtils.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -74,6 +75,7 @@ CInfoScanner::InfoType CVideoTagLoaderNFO::Load(CVideoInfoTag& tag,
                                                 bool prioritise,
                                                 std::vector<EmbeddedArt>*)
 {
+  SCAN_TIMERS::CTimer scanTimer{"nfo"};
   using enum CInfoScanner::InfoType;
 
   CInfoScanner::InfoType result = NONE;
@@ -164,6 +166,7 @@ std::vector<XFILE::StackPartPlaylist> CVideoTagLoaderNFO::GetStackParts() const
 std::string CVideoTagLoaderNFO::FindNFO(const CFileItem& item,
                                         bool movieFolder) const
 {
+  SCAN_TIMERS::CTimer scanTimer{"nfo"};
   std::string nfoFile;
   // Find a matching .nfo file
   if (!KODI::VIDEO::IsBrowsableFolder(item))

@@ -9,6 +9,7 @@
 #include "VideoInfoScannerWalk.h"
 
 #include "URL.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
@@ -22,6 +23,7 @@ namespace KODI::VIDEO
 {
 void CScanPathTable::Load(const std::string& root)
 {
+  SCAN_TIMERS::CTimer scanTimer{"folder record"};
   std::string base{root};
   URIUtils::AddSlashAtEnd(base);
   if (IsLoaded(base))
@@ -122,6 +124,7 @@ int CScanPathTable::PathId(const std::string& path)
 
 void CScanPathTable::Store(const std::string& folder, const SCAN::FolderRecord& record)
 {
+  SCAN_TIMERS::CTimer scanTimer{"store folder record"};
   // A folder is recorded before the folder holding it, which is added first: a path is linked to
   // its parent only where the parent is there as it is added
   if (PathId(folder) < 0)

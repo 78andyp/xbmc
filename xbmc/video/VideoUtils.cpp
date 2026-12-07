@@ -31,6 +31,7 @@
 #include "utils/FileExtensionProvider.h"
 #include "utils/FileUtils.h"
 #include "utils/ItemProperties.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -183,6 +184,7 @@ std::span<const std::string_view> GetOpticalMediaFiles()
 
 std::string GetOpticalMediaPath(const CFileItem& item)
 {
+  SCAN_TIMERS::CTimer scanTimer{"find disc"};
   const std::string& dynPath{item.GetDynPath()};
   for (const std::string_view name : GetOpticalMediaFiles())
   {
@@ -240,6 +242,7 @@ bool EnumerateVideoExtras(const std::string& folder,
 
 int GetPathHash(const CFileItemList& items, std::string& hash)
 {
+  SCAN_TIMERS::CTimer scanTimer{"folder hash"};
   // Create a hash based on the filenames, filesize and filedate.  Also count the number of files
   if (0 == items.Size())
     return 0;

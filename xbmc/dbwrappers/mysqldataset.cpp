@@ -12,6 +12,7 @@
 #include "Util.h"
 #include "network/DNSNameCache.h"
 #include "network/WakeOnAccess.h"
+#include "utils/ScanTimers.h"
 #include "utils/Set.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
@@ -713,6 +714,7 @@ long MysqlDatabase::nextid(const char* sname)
 // ---------------------------------------------
 void MysqlDatabase::start_transaction()
 {
+  SCAN_TIMERS::CWithin scanTimer{"begin"};
   assert(!_in_transaction);
   if (_in_transaction)
   {
@@ -741,6 +743,7 @@ void MysqlDatabase::start_transaction()
 
 void MysqlDatabase::commit_transaction()
 {
+  SCAN_TIMERS::CWithin scanTimer{"commit"};
   assert(_in_transaction);
   if (!_in_transaction)
     return;
@@ -2028,6 +2031,7 @@ std::string MysqlDataset::EnforceAutoIncrement(std::string sql)
 
 int MysqlDataset::exec(const std::string& sql)
 {
+  SCAN_TIMERS::CWithin scanTimer{"sql write"};
   if (!handle())
     throw DbErrors("No Database Connection");
   // Run alone, it would be committed alone
@@ -2070,6 +2074,7 @@ const void* MysqlDataset::getExecRes()
 
 bool MysqlDataset::query(const std::string& query)
 {
+  SCAN_TIMERS::CWithin scanTimer{"sql read"};
   if (!handle())
     throw DbErrors("No Database Connection");
 

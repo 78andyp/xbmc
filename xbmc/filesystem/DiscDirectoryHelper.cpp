@@ -26,6 +26,7 @@
 #include "utils/DefaultArt.h"
 #include "utils/ItemProperties.h"
 #include "utils/RegExp.h"
+#include "utils/ScanTimers.h"
 #include "utils/StreamUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -2267,6 +2268,7 @@ bool CDiscDirectoryHelper::GetEpisodePlaylists(
     const ClipMap& clips,
     const PlaylistMap& playlists)
 {
+  SCAN_TIMERS::CTimer scanTimer{"match episodes"};
   items.Clear();
   Reset();
 
@@ -4050,6 +4052,7 @@ void CDiscDirectoryHelper::AddRootOptions(const CURL& url,
 
 std::vector<CVideoInfoTag> CDiscDirectoryHelper::GetEpisodesOnDisc(const CURL& url)
 {
+  SCAN_TIMERS::CTimer scanTimer{"episodes in database"};
   std::vector<CVideoInfoTag> episodesOnDisc;
   KODI::VIDEO::LIBRARY::GetEpisodesByBlurayPath(url.Get(), episodesOnDisc);
   std::ranges::sort(episodesOnDisc,
@@ -4200,6 +4203,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
                                                       MenuDecision playback,
                                                       bool forPlayback)
 {
+  SCAN_TIMERS::CTimer scanTimer{"playlist selection"};
   const bool silent{playback == MenuDecision::SILENT};
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   const auto action = static_cast<SimilarVideoScanAction>(
@@ -4408,6 +4412,7 @@ bool CDiscDirectoryHelper::GetOrShowPlaylistSelection(const CFileItem& item,
 
   auto GenerateItem{[](const CFileItem& originalItem, const CFileItem& selectedItem)
                     {
+                      SCAN_TIMERS::CTimer scanTimer{"copy items"};
                       auto newItem{std::make_shared<CFileItem>(originalItem)};
                       ApplyPlaylistDetails(*newItem, selectedItem);
                       newItem->SetProperty(KODI::ITEM::PROPERTY::UNRESOLVED_PATH,

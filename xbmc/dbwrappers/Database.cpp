@@ -19,6 +19,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "sqlitedataset.h"
+#include "utils/ScanTimers.h"
 #include "utils/SortUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
@@ -556,6 +557,8 @@ bool CDatabase::Open()
 
 bool CDatabase::Open(const DatabaseSettings& settings)
 {
+  // TEMP: a connection made told from one already open, opened again
+  SCAN_TIMERS::CTimer scanTimer{IsOpen() ? "open database (reopen)" : "open database (connect)"};
   if (IsOpen())
   {
     m_openCount++;

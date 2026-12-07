@@ -9,6 +9,7 @@
 #include "ScanWriteBatch.h"
 
 #include "dbwrappers/Database.h"
+#include "utils/ScanTimers.h"
 #include "utils/log.h"
 
 #include <thread>
@@ -94,6 +95,7 @@ bool CScanWriteBatch::Commit()
   if (!m_open)
     return !m_failed;
 
+  SCAN_TIMERS::CTimer scanTimer{"write"};
   m_open = false;
   ++m_transactions;
   if (m_onCommit)
