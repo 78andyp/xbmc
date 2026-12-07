@@ -17,6 +17,7 @@
 #include "pvr/epg/EpgDatabase.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ScanTimers.h"
 #include "utils/log.h"
 #include "video/VideoDatabase.h"
 #include "view/ViewDatabase.h"
@@ -171,6 +172,7 @@ bool CDatabaseManager::Update(CDatabase &db, const DatabaseSettings &settings)
 
         try
         {
+          SCAN_TIMERS::CLoggedTimer timer{"copying the database to its new version"};
           db.CopyDB(latestDb);
         }
         catch (...)
@@ -232,6 +234,7 @@ bool CDatabaseManager::UpdateVersion(CDatabase &db, const std::string &dbName)
   {
     CLog::Log(LOGINFO, "Attempting to update the database {} from version {} to {}", dbName,
               version, db.GetSchemaVersion());
+    SCAN_TIMERS::CLoggedTimer timer{"updating the database's tables and indexes"};
     bool success = true;
     db.BeginTransaction();
 

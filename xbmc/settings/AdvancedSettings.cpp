@@ -30,8 +30,8 @@
 #include "utils/log.h"
 
 #include <algorithm>
-#include <atomic>
 #include <charconv>
+#include <atomic>
 #include <climits>
 #include <regex>
 #include <string>

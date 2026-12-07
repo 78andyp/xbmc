@@ -25,6 +25,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/BitstreamStats.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -447,6 +448,7 @@ bool CFile::Exists(const std::string& strFileName, bool bUseCache /* = true */)
 
 bool CFile::Exists(const CURL& file, bool bUseCache /* = true */)
 {
+  SCAN_TIMERS::CTimer scanTimer{"exists"};
   CURL url(URIUtils::SubstitutePath(file));
 
   try
@@ -531,6 +533,7 @@ int CFile::Stat(const std::string& strFileName, struct __stat64* buffer)
 
 int CFile::Stat(const CURL& file, struct __stat64* buffer)
 {
+  SCAN_TIMERS::CTimer scanTimer{"stat"};
   if (!buffer)
     return -1;
 

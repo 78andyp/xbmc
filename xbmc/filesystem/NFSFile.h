@@ -13,6 +13,7 @@
 #include "IFile.h"
 #include "URL.h"
 #include "threads/CriticalSection.h"
+#include "utils/ScanTimers.h"
 
 #include <atomic>
 #include <chrono>
@@ -50,7 +51,7 @@ public:
 
   // Whether to make a call again that gave this result, as the server didn't answer it and the
   // thread has a CWaitForServer. Gives up the lock for a second first.
-  bool CallAgain(std::unique_lock<CNfsContext>& lock, ssize_t result);
+  bool CallAgain(SCAN_TIMERS::CTimedLock<CNfsContext>& lock, ssize_t result);
 
   // Also has libnfs connect again if a call timed out, as the connection can be dead without notice.
   void unlock();
@@ -200,7 +201,7 @@ public:
   // server.
   int Call(const CURL& url,
            CNfsContextLease& context,
-           std::unique_lock<CNfsContext>& lock,
+           SCAN_TIMERS::CTimedLock<CNfsContext>& lock,
            const std::function<int(struct nfs_context*)>& call,
            bool canRunTwice = true);
   std::list<std::string> GetExportList(const CURL &url);

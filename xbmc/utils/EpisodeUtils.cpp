@@ -18,6 +18,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/ItemProperties.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
@@ -181,6 +182,7 @@ bool CEpisodeUtils::EnumerateEpisodeItem(const CFileItem* item,
                                          VIDEO::EPISODELIST& episodeList,
                                          KODI::REGEXP::RegExpCache* cache /* = nullptr */)
 {
+  SCAN_TIMERS::CTimer scanTimer{"episodes from name"};
   const auto advancedSettings{CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()};
   const auto& tvShowRegExps{advancedSettings->m_tvshowEnumRegExps};
 

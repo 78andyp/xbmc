@@ -12,6 +12,7 @@
 #include "FileItemList.h"
 #include "URL.h"
 #include "utils/StringUtils.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 
@@ -73,7 +74,7 @@ CDirectoryCache::~CDirectoryCache(void) = default;
 
 bool CDirectoryCache::GetDirectory(const CURL& url, CFileItemList& items, bool retrieveAll)
 {
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::GetDirectory");
 
   const std::string storedPath = getKey(url);
 
@@ -85,6 +86,7 @@ bool CDirectoryCache::GetDirectory(const CURL& url, CFileItemList& items, bool r
     {
       items.Copy(*dir.m_Items);
       dir.SetLastAccess(m_accessCounter);
+      SCAN_TIMERS::Count("items copied from the directory cache", items.Size());
 #ifdef _DEBUG
       m_cacheHits += items.Size();
 #endif
@@ -110,7 +112,7 @@ void CDirectoryCache::SetDirectory(const CURL& url, const CFileItemList& items, 
   // IDEALLY, any further processing on the item would actually create a new item
   // instead of altering it, but we can't really enforce that in an easy way, so
   // this is the best solution for now.
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::SetDirectory");
 
   const std::string storedPath = getKey(url);
   m_cache.erase(storedPath);
@@ -125,7 +127,7 @@ void CDirectoryCache::SetDirectory(const CURL& url, const CFileItemList& items, 
 
 void CDirectoryCache::ClearFile(const CURL& url)
 {
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::ClearFile");
 
   const std::string dirPath = getDirKey(url);
   m_cache.erase(dirPath);
@@ -133,7 +135,7 @@ void CDirectoryCache::ClearFile(const CURL& url)
 
 void CDirectoryCache::ClearDirectory(const CURL& url)
 {
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::ClearDirectory");
 
   const std::string storedPath = getKey(url);
   m_cache.erase(storedPath);
@@ -141,7 +143,7 @@ void CDirectoryCache::ClearDirectory(const CURL& url)
 
 void CDirectoryCache::ClearSubPaths(const CURL& url)
 {
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::ClearSubPaths");
 
   const std::string storedPath = getKey(url);
   std::erase_if(m_cache, [&storedPath](const auto& i)
@@ -150,7 +152,7 @@ void CDirectoryCache::ClearSubPaths(const CURL& url)
 
 void CDirectoryCache::AddFile(const CURL& url)
 {
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::AddFile");
 
   const std::string dirPath = getDirKey(url);
 
@@ -165,7 +167,7 @@ void CDirectoryCache::AddFile(const CURL& url)
 
 bool CDirectoryCache::FileExists(const CURL& url, bool& foundInCache)
 {
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::FileExists");
   foundInCache = false;
 
   const std::string filePath = getKey(url);
@@ -191,13 +193,13 @@ bool CDirectoryCache::FileExists(const CURL& url, bool& foundInCache)
 void CDirectoryCache::Clear()
 {
   // this routine clears everything
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::Clear");
   m_cache.clear();
 }
 
 void CDirectoryCache::CheckIfFull()
 {
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::CheckIfFull");
 
   // find the last accessed folder, and remove if the number of cached folders is too many
   auto lastAccessed = m_cache.end();
@@ -220,7 +222,7 @@ void CDirectoryCache::CheckIfFull()
 #ifdef _DEBUG
 void CDirectoryCache::PrintStats() const
 {
-  std::unique_lock lock(m_cs);
+  SCAN_TIMERS::CTimedLock lock(m_cs, "directory cache", "CDirectoryCache::PrintStats");
   CLog::Log(LOGDEBUG, "{} - total of {} cache hits, and {} cache misses", __FUNCTION__, m_cacheHits,
             m_cacheMisses);
   // run through and find the oldest and the number of items cached

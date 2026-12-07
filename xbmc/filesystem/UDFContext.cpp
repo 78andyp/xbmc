@@ -12,6 +12,7 @@
 #include "threads/CriticalSection.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
+#include "utils/ScanTimers.h"
 
 #include <atomic>
 #include <map>
@@ -182,6 +183,8 @@ CUDFContext::~CUDFContext()
 
 bool CUDFContext::Mount(const std::string& image)
 {
+  // TEMP: named after what it ran inside, to tell which mounts a held mount would save
+  SCAN_TIMERS::CWithin scanTimer{"mount disc"};
   m_udf = udfread_init();
   if (!m_udf)
     return false;
@@ -207,6 +210,7 @@ bool CUDFContext::Mount(const std::string& image)
 
 std::shared_ptr<CUDFContext> CUDFContext::Get(const std::string& image)
 {
+  SCAN_TIMERS::CTimer scanTimer{"udf lock"};
   CUDFMounts& mounts{CUDFMounts::Get()};
   std::shared_ptr<CUDFContext> mounted{mounts.Find(image)};
   if (mounted)

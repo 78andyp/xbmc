@@ -59,6 +59,7 @@
 #include "utils/GroupUtils.h"
 #include "utils/ItemProperties.h"
 #include "utils/LabelFormatter.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -301,7 +302,10 @@ void CVideoDatabase::CreateAnalytics()
   // An actor is looked up by name regardless of case, which sqlite's own index of the names can't
   // serve. MySQL's is case-insensitive already.
   if (m_sqlite)
+  {
+    SCAN_TIMERS::CLoggedTimer timer{"creating ix_actor_2"};
     m_pDS->exec("CREATE INDEX ix_actor_2 ON actor (name COLLATE NOCASE)");
+  }
 }
 
 //********************************************************************************************************************************
@@ -911,6 +915,7 @@ void CVideoDatabase::UpdateFileDateAdded(CVideoInfoTag& details)
 
 bool CVideoDatabase::SetPathHash(const std::string &path, const std::string &hash)
 {
+  SCAN_TIMERS::CTimer scanTimer{"store folder record"};
   try
   {
     if (nullptr == m_pDB)
@@ -1210,6 +1215,7 @@ bool CVideoDatabase::GetDiscResumeBookMark(const std::string& discId, CBookmark&
 //********************************************************************************************************************************
 int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath)
 {
+  SCAN_TIMERS::CTimer scanTimer{"known videos"};
   try
   {
     if (!m_pDB || !m_pDS)
@@ -1319,6 +1325,7 @@ std::vector<std::pair<int, std::string>> CVideoDatabase::GetMoviesOfDiscStack(
 
 CVideoDatabase::FolderMovies CVideoDatabase::GetFolderMovies(const std::string& folder)
 {
+  SCAN_TIMERS::CTimer scanTimer{"known videos"};
   FolderMovies movies;
   movies.folder = folder;
   try
@@ -1349,6 +1356,7 @@ CVideoDatabase::FolderMovies CVideoDatabase::GetFolderMovies(const std::string& 
 
 int CVideoDatabase::GetMovieId(const std::string& strFilenameAndPath, const FolderMovies& known)
 {
+  SCAN_TIMERS::CTimer scanTimer{"known videos"};
   std::string path;
   std::string file;
   SplitPath(strFilenameAndPath, path, file);
@@ -1468,6 +1476,7 @@ int CVideoDatabase::GetTvShowId(const std::string& strPath)
 
 int CVideoDatabase::GetEpisodeId(const std::string& strFilenameAndPath, int episode, int season)
 {
+  SCAN_TIMERS::CTimer scanTimer{"known videos"};
   try
   {
     if (nullptr == m_pDB)
@@ -1979,6 +1988,7 @@ int CVideoDatabase::AddActor(const std::string& name,
                              const std::string& thumb,
                              ActorCache* actors)
 {
+  SCAN_TIMERS::CTimer scanTimer{"actor"};
   try
   {
     if (nullptr == m_pDB)
@@ -4793,6 +4803,7 @@ void CVideoDatabase::GetEpisodesByFileId(int idFile, std::vector<CVideoInfoTag>&
 
 bool CVideoDatabase::GetEpisodeMap(int idShow, EpisodeFileMap& fileMap, int idFile /* = -1 */) const
 {
+  SCAN_TIMERS::CTimer scanTimer{"known videos"};
   if (!m_pDB)
     return false;
 
@@ -10202,6 +10213,7 @@ bool CVideoDatabase::HasContent()
 
 bool CVideoDatabase::HasContent(VideoDbContentType type)
 {
+  SCAN_TIMERS::CTimer scanTimer{"has content"};
   bool result = false;
   try
   {
@@ -10272,6 +10284,7 @@ ScraperPtr CVideoDatabase::GetScraperForPath(const std::string& strPath,
                                              bool& foundDirectly,
                                              ScraperCache* scraperCache)
 {
+  SCAN_TIMERS::CTimer scanTimer{"scraper for path"};
   // Returns a pair of bool and CScraperPtr.
   // The boolean is true if an addon matching the scraperID exists.
   // If true the CScraper can still be nullptr if the addon isn't a CScraper.
@@ -10461,6 +10474,7 @@ std::vector<CVideoDatabase::PathScanRow> CVideoDatabase::QueryPathScanRows(const
 
 std::optional<CVideoDatabase::PathScanRow> CVideoDatabase::GetPathScanRow(const std::string& path)
 {
+  SCAN_TIMERS::CTimer scanTimer{"folder record"};
   if (!m_pDB || !m_pDS)
     return std::nullopt;
 
@@ -10474,6 +10488,7 @@ std::optional<CVideoDatabase::PathScanRow> CVideoDatabase::GetPathScanRow(const 
 
 bool CVideoDatabase::GetPathScanRows(const std::string& basepath, std::vector<PathScanRow>& rows)
 {
+  SCAN_TIMERS::CTimer scanTimer{"folder record"};
   try
   {
     if (!m_pDB || !m_pDS)
@@ -11678,6 +11693,7 @@ void CVideoDatabase::CleanDatabase(CGUIDialogProgressBarHandle* handle,
                                    bool showProgress,
                                    const std::atomic<bool>* stop /* = nullptr */)
 {
+  SCAN_TIMERS::CTimer scanTimer{"clean"};
   CGUIDialogProgress* progress = nullptr;
   try
   {
@@ -14649,6 +14665,7 @@ CDateTime CVideoDatabase::DateAddedOf(const std::string& path, const CDateTime& 
 CDateTime CVideoDatabase::GetDateAdded(const std::string& filename,
                                        CDateTime dateAdded /* = CDateTime() */)
 {
+  SCAN_TIMERS::CTimer scanTimer{"date added"};
   if (!dateAdded.IsValid())
   {
     // suppress warnings if we have plugin source

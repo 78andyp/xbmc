@@ -8,9 +8,10 @@
 
 #include "SMBContextPool.h"
 
+#include "utils/ScanTimers.h"
+
 #include <algorithm>
 #include <iterator>
-#include <mutex>
 #include <utility>
 
 CSmbContext::CSmbContext(std::string key, SMBCCTX* context, Free free)
@@ -65,7 +66,7 @@ CSmbContextLease CSmbContextPool::Checkout(const std::string& key,
                                            unsigned int maxContexts,
                                            const Factory& create)
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::Checkout");
 
   // A server that takes one session at a time would refuse a new one while its last context logs
   // off. The wait lets go of the pool's lock.
@@ -109,8 +110,8 @@ CSmbContextLease CSmbContextPool::Checkout(const std::string& key,
   else
   {
     // at its limit with none confirmed: the least used, rather than none
-    context = *std::ranges::min_element(contexts, {},
-                                        [](const auto& candidate) { return candidate->m_users; });
+    context = *std::ranges::min_element(contexts, {}, [](const auto& candidate)
+                                        { return candidate->m_users; });
   }
 
   context->m_users++;
@@ -121,7 +122,7 @@ CSmbContextLease CSmbContextPool::Checkout(const std::string& key,
 void CSmbContextPool::Release(std::shared_ptr<CSmbContext> lease)
 {
   std::shared_ptr<CSmbContext> retired; // closed after m_lock is released
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::Release");
 
   // The lease's reference goes now, under m_lock, never the last: a context with users is in
   // m_contexts or m_retired. A context taken for unused once it has none, as RetireAll(true) may
@@ -146,7 +147,7 @@ void CSmbContextPool::Release(std::shared_ptr<CSmbContext> lease)
 void CSmbContextPool::Retire(const CSmbContext& context)
 {
   std::shared_ptr<CSmbContext> unused; // closed after m_lock is released
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::Retire");
 
   const auto entry = m_contexts.find(context.m_key);
   if (entry == m_contexts.end())
@@ -173,7 +174,7 @@ void CSmbContextPool::Retire(const CSmbContext& context)
 
 void CSmbContextPool::Refused(const CSmbContext& context)
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::Refused");
   const auto entry = m_contexts.find(context.m_key);
   if (entry == m_contexts.end())
     return;
@@ -192,14 +193,14 @@ void CSmbContextPool::Refused(const CSmbContext& context)
 
 void CSmbContextPool::Confirm(CSmbContext& context)
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::Confirm");
   context.m_confirmed = true;
 }
 
 CSmbContextLease CSmbContextPool::ShareConfirmed(
     const std::string& key, const std::function<bool(const CSmbContext&)>& preferred)
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::ShareConfirmed");
   const auto entry = m_contexts.find(key);
   if (entry == m_contexts.end())
     return {};
@@ -222,7 +223,7 @@ CSmbContextLease CSmbContextPool::ShareConfirmed(
 
 size_t CSmbContextPool::Count(const std::string& key) const
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::Count");
   const auto entry = m_contexts.find(key);
   return entry == m_contexts.end() ? 0 : entry->second.size();
 }
@@ -244,7 +245,7 @@ std::vector<std::shared_ptr<CSmbContext>> CSmbContextPool::RetireAll(bool countC
   // closed by the caller, after m_lock is released
   std::vector<std::shared_ptr<CSmbContext>> unused;
   decltype(m_contexts) contexts;
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::RetireAll");
   contexts.swap(m_contexts);
   m_limits.clear();
 
@@ -291,7 +292,7 @@ std::shared_ptr<CSmbContext> CSmbContextPool::RetireAndRelease(CSmbContextLease 
 
 bool CSmbContextPool::HasExpired(TimePoint now) const
 {
-  std::unique_lock lock(m_lock, std::try_to_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, std::try_to_lock, "smb pool", "CSmbContextPool::HasExpired");
   if (!lock.owns_lock())
     return false;
 
@@ -327,7 +328,7 @@ size_t CSmbContextPool::WaitingForClose() const
 
 std::shared_ptr<CSmbContext> CSmbContextPool::TakeOneUnused(TimePoint now)
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::TakeOneUnused");
 
   for (auto entry = m_contexts.begin(); entry != m_contexts.end(); ++entry)
   {
@@ -356,7 +357,7 @@ std::shared_ptr<CSmbContext> CSmbContextPool::TakeOneUnused(TimePoint now)
 std::vector<std::shared_ptr<CSmbContext>> CSmbContextPool::TakeUnused(TimePoint now, bool all)
 {
   std::vector<std::shared_ptr<CSmbContext>> unused;
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "smb pool", "CSmbContextPool::TakeUnused");
 
   for (auto entry = m_contexts.begin(); entry != m_contexts.end();)
   {

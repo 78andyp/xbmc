@@ -18,6 +18,7 @@
 #include "addons/addoninfo/AddonType.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -143,7 +144,7 @@ std::string GetExtensions(const std::atomic<bool>& initialized,
   auto tmp = std::atomic_load_explicit(&cache, std::memory_order_acquire);
   if (tmp == nullptr)
   {
-    std::lock_guard lock{mutex};
+    SCAN_TIMERS::CContendedLock lock(mutex, "file extension provider", "GetExtensions");
 
     // Deinitialize drops the settings the list is built from under this lock, so the check is
     // repeated once it is held: passing it unlocked above proves nothing by now.
@@ -476,7 +477,8 @@ std::string CFileExtensionProvider::GetGameExtensions() const
 
 bool CFileExtensionProvider::EncodedHostName(const std::string& protocol) const
 {
-  std::lock_guard lock{m_critSection};
+  SCAN_TIMERS::CContendedLock lock(m_critSection, "file extension provider",
+                                  "CFileExtensionProvider::EncodedHostName");
 
   return std::ranges::find(m_encoded, protocol) != m_encoded.end();
 }

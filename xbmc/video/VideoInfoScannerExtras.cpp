@@ -42,6 +42,7 @@
 #include "video/dialogs/GUIDialogVideoManagerExtras.h"
 #include "video/tags/IVideoInfoTagLoader.h"
 #include "video/tags/VideoInfoTagLoaderFactory.h"
+#include "utils/ScanTimers.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -140,6 +141,7 @@ CVideoInfoScannerExtras::CVideoInfoScannerExtras(
 
 bool CVideoInfoScannerExtras::AddVideoExtras(int dbId, const std::string& path)
 {
+  SCAN_TIMERS::CTimer scanTimer{"extras"};
   // No need to check for .nomedia in the current directory, the caller already checked and this
   // function would not have been called if it existed.
 
@@ -258,6 +260,7 @@ bool CVideoInfoScannerExtras::AddVideoExtras(int dbId, const std::string& path)
 
 void CVideoInfoScannerExtras::AddMovieDiscExtras(const CFileItem& item)
 {
+  SCAN_TIMERS::CTimer scanTimer{"extras"};
   std::vector<std::string> paths{item.GetDynPath()};
   int stackDbId{-1};
   if (URIUtils::IsStack(paths.front()))

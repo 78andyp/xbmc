@@ -9,6 +9,7 @@
 #include "NFSDirectory.h"
 
 #include "FileItemList.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
@@ -122,7 +123,7 @@ bool ResolveSymlink(const CURL& dirUrl,
   nfs_stat_64 targetStat{};
 
   char link[NFS_MAX_PATH];
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "ResolveSymlink");
   int ret =
       gNfsConnection.Call(dirUrl, context, lock, [&](struct nfs_context* nfs)
                           { return nfs_readlink(nfs, fullpath.c_str(), link, NFS_MAX_PATH); });
@@ -261,7 +262,7 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
   }
 
   struct nfsdir* nfsdir = nullptr;
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSDirectory::GetDirectory");
   if (gNfsConnection.Call(url, context, lock, [&](struct nfs_context* nfs)
                           { return nfs_opendir(nfs, strDirName.c_str(), &nfsdir); }) != 0)
   {
@@ -338,7 +339,7 @@ bool CNFSDirectory::Create(const CURL& url2)
   if (!context)
     return false;
 
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSDirectory::Create");
   ret = gNfsConnection.Call(url, context, lock, [&](struct nfs_context* nfs)
                             { return nfs_mkdir(nfs, folderName.c_str()); });
 
@@ -362,7 +363,7 @@ bool CNFSDirectory::Remove(const CURL& url2)
   if (!context)
     return false;
 
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSDirectory::Remove");
   ret = gNfsConnection.Call(
       url, context, lock,
       [&](struct nfs_context* nfs) { return nfs_rmdir(nfs, folderName.c_str()); }, false);
@@ -390,7 +391,7 @@ bool CNFSDirectory::Exists(const CURL& url2)
     return false;
 
   nfs_stat_64 info;
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSDirectory::Exists");
   ret = gNfsConnection.Call(url, context, lock, [&](struct nfs_context* nfs)
                             { return nfs_stat64(nfs, folderName.c_str(), &info); });
 

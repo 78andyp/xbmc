@@ -41,6 +41,12 @@ typedef _SMBCCTX SMBCCTX;
 struct _SMBCFILE;
 typedef _SMBCFILE SMBCFILE;
 
+namespace SCAN_TIMERS
+{
+template<typename Mutex>
+class CTimedLock;
+} // namespace SCAN_TIMERS
+
 /*!
  \brief Kodi's libsmbclient contexts, one for each server. Its lock is held to set libsmbclient up
  (smb.conf, and making and freeing contexts, as libsmbclient's configuration is global), and,
@@ -114,9 +120,9 @@ public:
    without its context's lock. errno is as call left it.
    */
   template<typename Function>
-  void Call(CSmbContext& context, const Function& call)
+  void Call(CSmbContext& context, const char* function, const Function& call)
   {
-    MakeCall(context, CCallRef(call), false);
+    MakeCall(context, function, CCallRef(call), false);
   }
 
   /*!
@@ -125,9 +131,9 @@ public:
    one at a time (CallsOneAtATime()), it takes its turn too.
    */
   template<typename Function>
-  void CallOnOpenFile(CSmbContext& context, const Function& call)
+  void CallOnOpenFile(CSmbContext& context, const char* function, const Function& call)
   {
-    MakeCall(context, CCallRef(call), true);
+    MakeCall(context, function, CCallRef(call), true);
   }
 
   /*!
@@ -166,7 +172,7 @@ private:
     void (*m_invoke)(const void*, SMBCCTX*);
   };
   //! Call() and CallOnOpenFile(): the latter is made beside others, unless all are made one at a time
-  void MakeCall(CSmbContext& context, CCallRef call, bool onOpenFile);
+  void MakeCall(CSmbContext& context, const char* function, CCallRef call, bool onOpenFile);
   //! A read, write or seek made beside other calls has ended
   void EndCallBeside();
   void CloseIdleContexts();
@@ -314,7 +320,7 @@ private:
   void ResetRecoveryStateLocked();
   //! Lets go of the file's context once it can't be read any more, as after a recovery that failed.
   //! Takes lock, held by the caller, again where it was let go of.
-  void ReleaseContextIfDone(std::unique_lock<CCriticalSection>& lock);
+  void ReleaseContextIfDone(SCAN_TIMERS::CTimedLock<CCriticalSection>& lock);
   bool ReopenAtPositionLocked(int64_t offset,
                               int whence,
                               const std::string& reopenPath,

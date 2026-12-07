@@ -13,6 +13,7 @@
 #include "sqlitedataset.h"
 
 #include "utils/Map.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
@@ -209,6 +210,7 @@ int busy_callback(void* database, int /*busyCount*/)
 {
   if (database)
     static_cast<dbiplus::SqliteDatabase*>(database)->waited();
+  SCAN_TIMERS::CTimer scanTimer{"wait for a database lock"};
   KODI::TIME::Sleep(100ms);
   return 1;
 }
@@ -604,6 +606,7 @@ long SqliteDatabase::nextid(const char* sname)
 // ---------------------------------------------
 void SqliteDatabase::start_transaction()
 {
+  SCAN_TIMERS::CWithin scanTimer{"begin"};
   assert(!_in_transaction);
   if (_in_transaction)
   {
@@ -631,6 +634,7 @@ void SqliteDatabase::start_transaction()
 
 void SqliteDatabase::commit_transaction()
 {
+  SCAN_TIMERS::CWithin scanTimer{"commit"};
   assert(_in_transaction);
   if (!_in_transaction)
     return;
@@ -918,6 +922,7 @@ bool SqliteDataset::dropIndex(const char* table, const char* index)
 
 int SqliteDataset::exec(const std::string& sql)
 {
+  SCAN_TIMERS::CWithin scanTimer{"sql write"};
   if (!handle())
     throw DbErrors("No Database Connection");
   // Run alone, it would be committed alone
@@ -1014,6 +1019,7 @@ const void* SqliteDataset::getExecRes()
 
 bool SqliteDataset::query(const std::string& query)
 {
+  SCAN_TIMERS::CWithin scanTimer{"sql read"};
   if (!handle())
     throw DbErrors("No Database Connection");
 
