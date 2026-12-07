@@ -29,6 +29,7 @@
 #include "settings/SettingsComponent.h"
 #include "threads/SystemClock.h"
 #include "utils/FontUtils.h"
+#include "utils/ScanTimers.h"
 #include "utils/StreamUtils.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
@@ -452,7 +453,13 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
     if (iformat == nullptr)
     {
       // let ffmpeg decide which demuxer we have to open
-      av_probe_input_buffer(m_ioContext, &iformat, strFile.c_str(), NULL, 0, 0);
+      {
+        SCAN_TIMERS::CWithin formatTimer{"detect format"};
+        SCAN_TIMERS::CProbeStep probeStep{"detect"};
+        av_probe_input_buffer(m_ioContext, &iformat, strFile.c_str(), NULL, 0, 0);
+      }
+      if (iformat)
+        SCAN_TIMERS::ProbeContainer(iformat->name);
 
       if (!iformat)
       {
@@ -512,7 +519,13 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
     }
 
     const std::string ffmpegUrl{UrlForFFmpeg(strFile, iformat, fileinfo)};
-    if (avformat_open_input(&m_pFormatContext, ffmpegUrl.c_str(), iformat, &options) < 0)
+    int openResult;
+    {
+      SCAN_TIMERS::CWithin headersTimer{"read headers"};
+      SCAN_TIMERS::CProbeStep probeStep{"headers"};
+      openResult = avformat_open_input(&m_pFormatContext, ffmpegUrl.c_str(), iformat, &options);
+    }
+    if (openResult < 0)
     {
       CLog::Log(LOGERROR, "{} - Error, could not open file {}", __FUNCTION__,
                 CURL::GetRedacted(strFile));
@@ -639,7 +652,12 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
       av_opt_set_int(m_pFormatContext, "analyzeduration", 500000, 0);
 
     CLog::Log(LOGDEBUG, "{} - avformat_find_stream_info starting", __FUNCTION__);
-    int iErr = avformat_find_stream_info(m_pFormatContext, NULL);
+    int iErr;
+    {
+      SCAN_TIMERS::CWithin streamInfoTimer{"find stream info"};
+      SCAN_TIMERS::CProbeStep probeStep{"find stream info"};
+      iErr = avformat_find_stream_info(m_pFormatContext, NULL);
+    }
     if (iErr < 0)
     {
       CLog::Log(LOGWARNING, "could not find codec parameters for {}", CURL::GetRedacted(strFile));

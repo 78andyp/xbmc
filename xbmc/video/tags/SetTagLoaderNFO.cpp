@@ -10,6 +10,7 @@
 
 #include "URL.h"
 #include "utils/FileUtils.h"
+#include "utils/ScanTimers.h"
 #include "utils/URIUtils.h"
 #include "utils/XBMCTinyXML.h"
 #include "utils/log.h"
@@ -32,6 +33,7 @@ bool CSetTagLoaderNFO::HasInfo() const
 
 CInfoScanner::InfoType CSetTagLoaderNFO::Load(CSetInfoTag& tag, const bool prioritise)
 {
+  SCAN_TIMERS::CTimer scanTimer{"nfo"};
   // Read as it is, as no scraper reads sets: classified as a scraper's nfo, it read as an album's.
   // As before, what parses of a document with an error in it is read.
   CXBMCTinyXML doc;

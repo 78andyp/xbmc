@@ -57,6 +57,7 @@
 #include "utils/FileExtensionProvider.h"
 #include "utils/ItemProperties.h"
 #include "utils/RegExp.h"
+#include "utils/ScanTimers.h"
 #include "utils/ScopeGuard.h"
 #include "utils/StreamDetails.h"
 #include "utils/StringUtils.h"
@@ -323,6 +324,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       }
 
       auto start = std::chrono::steady_clock::now();
+      SCAN_TIMERS::Start();
       const CScanProbes::CScanning scanning;
       // The art earlier scans deferred waits, rather than compete with this one for the cpu,
       // until this one hands its own on
@@ -453,12 +455,14 @@ CVideoInfoScanner::~CVideoInfoScanner()
       else
         CLog::Log(LOGINFO, "VideoInfoScanner: Finished scan. Scanning for video info took {} ms",
                   duration.count());
+      CLog::Log(LOGINFO, "VideoInfoScanner: Timers (temporary): {}", SCAN_TIMERS::Stop(end - start));
       ReportSummary(end - start);
 
       // Deliberately after the scan is timed and the library is browsable, so that fetching the
       // art doesn't hold either back
       m_art.FlushDeferred();
       holdArt.reset();
+      SCAN_TIMERS::ScanArtQueued(); // TEMP
       // Once the art is queued, alongside which the streams are read
       ReadDeferredStreams();
     }
@@ -588,6 +592,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   std::unique_ptr<CVideoInfoScanner::DirectoryScan> CVideoInfoScanner::PlanDirectory(
       const std::string& strDirectory, bool inTurn /* = false */)
   {
+    SCAN_TIMERS::CTimer scanTimer{"plan folders"};
     if (m_handle)
     {
       m_handle->SetText(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(20415));
@@ -1618,6 +1623,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   const CVideoInfoScanner::FolderSettingsDigests& CVideoInfoScanner::FolderSettingsOf(
       const std::string& folder)
   {
+    SCAN_TIMERS::CTimer scanTimer{"folder settings"};
     if (const auto known{m_folderSettings.find(folder)}; known != m_folderSettings.end())
       return known->second;
 
@@ -1697,41 +1703,54 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
     // Read before the folder is listed, so that its record never holds a later time than its
     // listing
-    FolderTime(folder);
-    auto snapshot{CDirectorySnapshot::Take(folder, m_showHidden)};
+    {
+      SCAN_TIMERS::CTimer scanTimer{"snapshot folder time"};
+      FolderTime(folder);
+    }
+    std::shared_ptr<const CDirectorySnapshot> snapshot;
+    {
+      SCAN_TIMERS::CTimer scanTimer{"snapshot take"};
+      snapshot = CDirectorySnapshot::Take(folder, m_showHidden);
+    }
     // A folder that couldn't be listed is listed again when next asked for, as a listing taken
     // before the scan reaches the folder may have failed only for a moment
     if (!snapshot)
       return nullptr;
-    // Its listing is now in the directory cache, where a video's subtitles are looked for
-    std::unique_lock listedLock(m_listedFoldersLock);
-    m_listedFolders.insert(folder);
-    listedLock.unlock();
-    // Kept for FolderTime(), which wants a subfolder's time read before the subfolder's own
-    // listing, as this one, its parent's, is
-    std::unique_lock timesLock(m_listedTimesLock);
-    for (const DirectoryEntry& entry : snapshot->Entries())
     {
-      if (!entry.isFolder || !entry.mtime)
-        continue;
-      std::string subfolder{entry.path};
-      URIUtils::AddSlashAtEnd(subfolder);
-      if (ListedTimeIsOwn(subfolder))
-        m_listedTimes.try_emplace(subfolder, entry.mtime);
+      SCAN_TIMERS::CTimer scanTimer{"snapshot listed folders"};
+      // Its listing is now in the directory cache, where a video's subtitles are looked for
+      std::unique_lock listedLock(m_listedFoldersLock);
+      m_listedFolders.insert(folder);
+      listedLock.unlock();
+      // Kept for FolderTime(), which wants a subfolder's time read before the subfolder's own
+      // listing, as this one, its parent's, is
+      std::unique_lock timesLock(m_listedTimesLock);
+      for (const DirectoryEntry& entry : snapshot->Entries())
+      {
+        if (!entry.isFolder || !entry.mtime)
+          continue;
+        std::string subfolder{entry.path};
+        URIUtils::AddSlashAtEnd(subfolder);
+        if (ListedTimeIsOwn(subfolder))
+          m_listedTimes.try_emplace(subfolder, entry.mtime);
+      }
     }
-    timesLock.unlock();
 
     // A folder listed before its parent is left is taken again where it has been let go of. A cold
     // scan of a large folder lists every folder in it before visiting them. Two batches of folders
     // looked up together, and the folders they hold, are listed at once.
     constexpr size_t MAX_SNAPSHOTS{1024};
     std::unique_lock lock(m_snapshotsLock);
-    while (m_snapshots.size() >= MAX_SNAPSHOTS && !m_snapshotOrder.empty())
     {
-      m_snapshots.erase(m_snapshotOrder.front());
-      m_snapshotOrder.pop_front();
+      SCAN_TIMERS::CTimer evictTimer{"snapshot evict"};
+      while (m_snapshots.size() >= MAX_SNAPSHOTS && !m_snapshotOrder.empty())
+      {
+        m_snapshots.erase(m_snapshotOrder.front());
+        m_snapshotOrder.pop_front();
+      }
+      m_snapshotOrder.emplace_back(folder);
     }
-    m_snapshotOrder.emplace_back(folder);
+    SCAN_TIMERS::CTimer scanTimer{"snapshot keep"};
     return m_snapshots.try_emplace(folder, std::move(snapshot)).first->second;
   }
 
@@ -2009,6 +2028,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   bool CVideoInfoScanner::AddExtrasBesideDisc(const CDirectorySnapshot& discFolder)
   {
+    SCAN_TIMERS::CTimer scanTimer{"extras"};
     // A new extras folder changes the disc's folder, and a file added below one changes the folder
     // holding it, each of which its record shows
     bool added{false};
@@ -2031,6 +2051,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   void CVideoInfoScanner::ForgetListings(const std::string& folder)
   {
+    SCAN_TIMERS::CTimer scanTimer{"forget listings"};
     {
       std::unique_lock lock(m_snapshotsLock);
       std::erase_if(m_snapshots,
@@ -2057,6 +2078,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                            bool recorded /* = true */,
                                            bool ahead /* = false */)
   {
+    SCAN_TIMERS::CTimer scanTimer{"collect show files"};
     if (ahead && m_bStop)
       return false;
 
@@ -2065,20 +2087,27 @@ CVideoInfoScanner::~CVideoInfoScanner()
       return false;
 
     if (recorded)
+    {
+      SCAN_TIMERS::CTimer recordTimer{"collect show files > record"};
       records.emplace_back(folder, RecordOf(folder, *snapshot, {}, true));
+    }
 
     // As a recursive listing of the show, which leaves out what is below a .nomedia file
     if (snapshot->HasNoMedia())
       return true;
 
     CFileItemList listing;
-    bool listed{snapshot->GetItems(listing,
-                                   CServiceBroker::GetFileExtensionProvider().GetVideoExtensions(),
-                                   true, ahead ? &m_bStop : nullptr)};
-    for (const auto& item : listing)
+    bool listed{false};
     {
-      if (!item->IsFolder())
-        files.Add(item);
+      SCAN_TIMERS::CTimer itemsTimer{"collect show files > items"};
+      listed = snapshot->GetItems(listing,
+                                  CServiceBroker::GetFileExtensionProvider().GetVideoExtensions(),
+                                  true, ahead ? &m_bStop : nullptr);
+      for (const auto& item : listing)
+      {
+        if (!item->IsFolder())
+          files.Add(item);
+      }
     }
 
     // A disc's playlists and streams are below its index, which is all that is kept of it
@@ -2200,6 +2229,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                             bool fetchEpisodes,
                                             CGUIDialogProgress* pDlgProgress)
   {
+    SCAN_TIMERS::CTimer scanTimer{"retrieve info"};
     // The calls to scrapers go through the scan's gate, those of a refresh too, which Process()
     // doesn't run
     const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
@@ -2235,6 +2265,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
         static_cast<size_t>(items.Size()), pDlgProgress ? 1 : LookUpThreads(),
         [this, &batch](size_t i) { LookUpItem(batch, i, i); },
         [this, &batch](size_t i) { return HandBackInOrder(batch, i); }, m_bStop);
+    // TEMP: after the last show's episodes, the scan isn't between shows
+    SCAN_TIMERS::EndBetweenShows(false);
 
     EndLookups(batch);
     if (pDlgProgress)
@@ -2380,7 +2412,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
     }
 
     if (handler->ReportsProgressByItem())
+    {
       ReportProgress(static_cast<float>(i) / static_cast<float>(items.Size()));
+      SCAN_TIMERS::SampleMemory(pItem->GetLabel(), false);
+    }
 
     const size_t added{m_summary.added.size()};
     const unsigned int unchangedDirectories{m_summary.unchangedDirectories};
@@ -2628,6 +2663,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   // A bluray needing playlist resolution, ie. a disc image holding a BDMV or a BDMV folder itself
   bool IsBluray(const std::string& path)
   {
+    SCAN_TIMERS::CTimer scanTimer{"is bluray"};
     return ::UTILS::DISCS::IsBlurayDiscImage(path) || URIUtils::IsBDFile(path);
   }
 
@@ -2865,6 +2901,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   // not SimilarVideoScanAction::NONE).
   void ResolveBlurayPlaylist(CFileItem* item, CFileItemList& items)
   {
+    SCAN_TIMERS::CTimer scanTimer{"choose playlists"};
     // Resolve each part of stack individually
     if (URIUtils::IsStack(item->GetDynPath()))
     {
@@ -3205,6 +3242,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   void CVideoInfoScanner::ReadDiscsAhead(const ItemLookups& batch)
   {
+    SCAN_TIMERS::CTimer scanTimer{"queue discs"};
     if (IScanHandler* const handler{Handler(batch.content)})
       handler->ReadAhead(batch);
   }
@@ -3241,6 +3279,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   void CVideoInfoScanner::ReadMovieDisc(const CFileItem& movie) const
   {
+    SCAN_TIMERS::CTimer scanTimer{"read ahead"};
 #if defined(HAS_UDFREAD)
     // Each of the disc's playlists read is a listing or an open of its own, so they share the one
     // mount the first makes
@@ -3268,6 +3307,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   void CVideoInfoScanner::ReadExtrasDiscs(const std::string& folder) const
   {
+    SCAN_TIMERS::CTimer scanTimer{"read ahead"};
     UTILS::EnumerateVideoExtras(
         folder,
         [this](const std::shared_ptr<CFileItem>& item)
@@ -3315,6 +3355,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   void CVideoInfoScanner::ReadEpisodeDisc(const std::string& disc) const
   {
+    SCAN_TIMERS::CTimer scanTimer{"read ahead"};
 #if defined(HAS_UDFREAD)
     // Finding the disc's index and listing its episodes share the one mount the first makes
     const XFILE::CUDFKeep keep{disc};
@@ -3370,6 +3411,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                       const LookupRequest& request,
                                       MovieLookup& lookup) const
   {
+    SCAN_TIMERS::CTimer scanTimer{"look up"};
     KODI::REGEXP::RegExpCache regexps;
     std::optional<std::pair<std::string, CStreamDetails>> lastProbed;
     lookup.edition = MovieEdition(source, bDirNames, useFolderNames, regexps);
@@ -3550,6 +3592,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                      const LookupRequest& request,
                                      ShowLookup& lookup)
   {
+    SCAN_TIMERS::CTimer scanTimer{"look up"};
     KODI::REGEXP::RegExpCache regexps;
 
     CFileItem item{source};
@@ -3612,6 +3655,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                            const LookupRequest& request,
                                            VideoLookup& lookup) const
   {
+    SCAN_TIMERS::CTimer scanTimer{"look up"};
     KODI::REGEXP::RegExpCache regexps;
 
     CFileItem item{source};
@@ -3867,7 +3911,10 @@ CVideoInfoScanner::~CVideoInfoScanner()
         // A folder of it that couldn't be listed, an archive among them, leaves the show without a
         // record, so that the next scan lists it again rather than passing it over
         if (CollectShowFiles(path, items, records))
+        {
+          SCAN_TIMERS::CTimer scanTimer{"keep show records"};
           m_showRecords.insert_or_assign(path, std::move(records));
+        }
         else
         {
           m_showRecords.erase(path);
@@ -3891,6 +3938,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                              EPISODELIST& episodeList,
                                              KODI::REGEXP::RegExpCache& regexpCache)
   {
+    SCAN_TIMERS::CTimer scanTimer{"enumerate show files"};
     const std::vector<std::string>& regexps = m_advancedSettings->m_tvshowExcludeFromScanRegExps;
 
     /*
@@ -4108,6 +4156,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
 
   bool CVideoInfoScanner::AddSet(const CSetInfoTag& set)
   {
+    SCAN_TIMERS::CTimer scanTimer{"write"};
     // ensure our database is open (this can get called via other classes)
     if (!m_database.Open())
       return false;
@@ -4151,6 +4200,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
       KODI::REGEXP::RegExpCache& regexps,
       std::optional<std::pair<std::string, CStreamDetails>>& lastProbed) const
   {
+    SCAN_TIMERS::CTimer scanTimer{"prepare"};
     PreparedVideo video;
     video.content =
         !scraper || contentOverride != ContentType::NONE ? contentOverride : scraper->Content();
@@ -4331,6 +4381,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
                                      bool libraryImport,
                                      SCAN::CScanWriteBatch* batch /* = nullptr */)
   {
+    SCAN_TIMERS::CTimer scanTimer{"write"};
     // ensure our database is open (this can get called via other classes)
     if (!m_database.Open())
       return -1;
@@ -4431,6 +4482,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   {
     m_summary.added.push_back(std::move(item));
 
+    SCAN_TIMERS::CTimer announceTimer{"announce"};
     // Announce() copies the item before it returns, so it is lent here rather than copied twice
     CServiceBroker::GetAnnouncementManager()->Announce(
         ANNOUNCEMENT::VideoLibraryEvent{ANNOUNCEMENT::EVENT::LIBRARY::Update{
@@ -4689,6 +4741,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const auto handBack{
         [&](size_t index)
         {
+          SCAN_TIMERS::SampleMemory(URIUtils::GetFileName(lookups[index].front()->strPath), false);
           ReportProgress(static_cast<float>(index + 1) / static_cast<float>(lookups.size()));
 
           if ((pDlgProgress && pDlgProgress->IsCanceled()) || m_bStop)
@@ -4761,8 +4814,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // The database isn't held while the scan waits for an episode
     const auto beforeWaiting{[&] { return !m_commitBeforeWaiting || commit(); }};
 
+    // TEMP: the time between shows' episode runs
+    SCAN_TIMERS::EndBetweenShows(true, showInfo.m_strTitle);
     CScanLookups::Run(lookups.size(), pDlgProgress ? 1 : LookUpThreads(), lookUp, handBack, m_bStop,
                       0, beforeWaiting);
+    SCAN_TIMERS::BeginBetweenShows();
 
     // The episodes written are kept, those written before a stop too
     commit();
@@ -5097,6 +5153,7 @@ CVideoInfoScanner::~CVideoInfoScanner()
   CInfoScanner::InfoRet CVideoInfoScanner::AddBlurayPlaylistVersions(
       const CFileItemList& blurayItems, const ScraperPtr& scraper, bool bDirNames, bool useLocal)
   {
+    SCAN_TIMERS::CTimer scanTimer{"write"};
     if (blurayItems.IsEmpty())
     {
       CLog::LogF(LOGDEBUG, "No bluray playlist versions to add for the movie");

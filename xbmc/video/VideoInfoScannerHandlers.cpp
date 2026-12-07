@@ -20,6 +20,7 @@
 #include "resources/ResourcesComponent.h"
 #include "scan/ScanLookups.h"
 #include "settings/AdvancedSettings.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -328,6 +329,9 @@ void CVideoInfoScanner::CTvShowScanHandler::LookUp(const ItemLookups& batch,
   if (show.guide && std::ranges::all_of(show.guide->episodes, [](const EPISODE& episode)
                                         { return static_cast<bool>(episode.item); }))
     batch.showOrder.Done(i);
+  // TEMP: its look-up is held until it is added
+  ++SCAN_TIMERS::g_showsHeld;
+  SCAN_TIMERS::SampleMemory((*batch.items)[static_cast<int>(i)]->GetLabel() + " looked up", false);
 }
 
 bool CVideoInfoScanner::CTvShowScanHandler::HandBack(ItemLookups& batch,
@@ -363,7 +367,9 @@ bool CVideoInfoScanner::CTvShowScanHandler::HandBack(ItemLookups& batch,
   {
     show->guide.reset();
     show->item = CFileItem{};
+    --SCAN_TIMERS::g_showsHeld;
   }
+  SCAN_TIMERS::SampleMemory(pItem->GetLabel() + " added", true);
   if (m_scanner.m_progressShows.erase(pItem->GetPath()))
   {
     // A plugin's show, as plugin://plugin.video.x/?show=1, has no folders below it to pass over

@@ -18,6 +18,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ScanTimers.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -95,7 +96,7 @@ std::string NextClientName()
 struct nfs_context* InitNfsContext()
 {
   static std::mutex lock;
-  std::unique_lock initLock(lock);
+  SCAN_TIMERS::CTimedLock initLock(lock, "nfs init", "InitNfsContext");
   struct nfs_context* context{nfs_init_context()};
   // A folder's listing is read from the server each time. libnfs would serve it from its cache for
   // as long as the folder's own time is unchanged, which a file added to one of its subfolders, or
@@ -191,7 +192,8 @@ public:
     {
       // A busy context has a call in flight, which keeps its lease. Waiting for it would hold up
       // the keep alives of every other context, so it is left due for the next pass.
-      std::unique_lock lock(*context, std::try_to_lock);
+      SCAN_TIMERS::CTimedLock lock(*context, std::try_to_lock, "nfs context",
+                                    "CMaintenanceJob::DoWork");
       if (!lock.owns_lock())
         continue;
 
@@ -265,7 +267,7 @@ bool CNfsConnection::splitUrlIntoExportAndPath(const CURL& url,
   const std::string hostName = StringUtils::ToLower(url.GetHostName());
   std::list<std::string> exportList;
   {
-    std::unique_lock lock(m_lock);
+    SCAN_TIMERS::CTimedLock lock(m_lock, "nfs connection", "CNfsConnection::splitUrlIntoExportAndPath");
     exportList = m_exportLists[hostName];
   }
 
@@ -287,7 +289,7 @@ bool CNfsConnection::splitUrlIntoExportAndPath(const CURL& url,
     else
       exportList = GetExportList(url);
 
-    std::unique_lock lock(m_lock);
+    SCAN_TIMERS::CTimedLock lock(m_lock, "nfs connection", "CNfsConnection::splitUrlIntoExportAndPath");
     m_exportLists[hostName] = exportList;
   }
 
@@ -363,14 +365,14 @@ CNfsContext::~CNfsContext()
 
 void CNfsContext::Touch(std::chrono::time_point<std::chrono::steady_clock> now)
 {
-  std::unique_lock lock(m_stateLock);
+  SCAN_TIMERS::CTimedLock lock(m_stateLock, "nfs context state", "CNfsContext::Touch");
   m_lastUsed = now;
 }
 
 bool CNfsContext::IsExpired(std::chrono::time_point<std::chrono::steady_clock> now,
                             std::chrono::steady_clock::duration timeout) const
 {
-  std::unique_lock lock(m_stateLock);
+  SCAN_TIMERS::CTimedLock lock(m_stateLock, "nfs context state", "CNfsContext::IsExpired");
   return now - m_lastUsed > timeout;
 }
 
@@ -416,7 +418,7 @@ CNfsContextLease CNfsContextPool::Checkout(const std::string& key,
                                            const Factory& create)
 {
   std::vector<std::shared_ptr<CNfsContext>> expired; // destroyed after m_lock is released
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs pool", "CNfsContextPool::Checkout");
 
   const auto now = std::chrono::steady_clock::now();
   auto& contexts = m_contexts[key];
@@ -459,7 +461,7 @@ CNfsContextLease CNfsContextPool::Checkout(const std::string& key,
 void CNfsContextPool::Release(CNfsContext& context)
 {
   std::shared_ptr<CNfsContext> retired; // destroyed after m_lock is released
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs pool", "CNfsContextPool::Release");
 
   if (--context.m_users > 0 || !context.m_retired)
     return;
@@ -476,7 +478,7 @@ void CNfsContextPool::Release(CNfsContext& context)
 void CNfsContextPool::Retire(const CNfsContext& context)
 {
   std::shared_ptr<CNfsContext> unused; // destroyed after m_lock is released
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs pool", "CNfsContextPool::Retire");
 
   const auto entry = m_contexts.find(context.m_key);
   if (entry == m_contexts.end())
@@ -505,7 +507,7 @@ void CNfsContextPool::Retire(const CNfsContext& context)
 void CNfsContextPool::RetireAll()
 {
   decltype(m_contexts) contexts; // destroyed after m_lock
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs pool", "CNfsContextPool::RetireAll");
   contexts.swap(m_contexts);
 
   for (auto& entry : contexts)
@@ -524,7 +526,7 @@ void CNfsContextPool::RetireAll()
 std::vector<std::shared_ptr<CNfsContext>> CNfsContextPool::TakeUnused(TimePoint now, bool all)
 {
   std::vector<std::shared_ptr<CNfsContext>> unused;
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs pool", "CNfsContextPool::TakeUnused");
 
   for (auto entry = m_contexts.begin(); entry != m_contexts.end();)
   {
@@ -552,7 +554,7 @@ std::vector<std::shared_ptr<CNfsContext>> CNfsContextPool::TakeUnused(TimePoint 
 std::vector<std::shared_ptr<CNfsContext>> CNfsContextPool::GetKeepAlivesDue(TimePoint now) const
 {
   std::vector<std::shared_ptr<CNfsContext>> due;
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs pool", "CNfsContextPool::GetKeepAlivesDue");
 
   for (const auto& entry : m_contexts)
   {
@@ -574,7 +576,7 @@ std::vector<struct nfsfh*> CNfsContext::GetDueKeepAlives(
     std::chrono::time_point<std::chrono::steady_clock> now) const
 {
   std::vector<struct nfsfh*> handles;
-  std::unique_lock lock(m_stateLock);
+  SCAN_TIMERS::CTimedLock lock(m_stateLock, "nfs context state", "CNfsContext::GetDueKeepAlives");
   for (const auto& it : m_keepAliveTimeouts)
   {
     if (it.second < now)
@@ -586,7 +588,7 @@ std::vector<struct nfsfh*> CNfsContext::GetDueKeepAlives(
 //reset timeouts on read
 void CNfsContext::resetKeepAlive(struct nfsfh* pFileHandle)
 {
-  std::unique_lock lock(m_stateLock);
+  SCAN_TIMERS::CTimedLock lock(m_stateLock, "nfs context state", "CNfsContext::resetKeepAlive");
   //refresh last access time of the context aswell
   m_lastUsed = std::chrono::steady_clock::now();
   //adds new keys - refreshes existing ones
@@ -596,7 +598,7 @@ void CNfsContext::resetKeepAlive(struct nfsfh* pFileHandle)
 //remove file handle from keep alive list on file close
 void CNfsContext::removeFromKeepAliveList(struct nfsfh* pFileHandle)
 {
-  std::unique_lock lock(m_stateLock);
+  SCAN_TIMERS::CTimedLock lock(m_stateLock, "nfs context state", "CNfsContext::removeFromKeepAliveList");
   m_keepAliveTimeouts.erase(pFileHandle);
 }
 
@@ -631,7 +633,7 @@ CNfsContextLease CNfsConnection::GetContext(const CURL& url, std::string& relati
     return {};
 
   // Whoever locks a new context first mounts it, later callers wait here for the result.
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNfsConnection::GetContext");
   if (context->m_mountState == CNfsContext::MountState::NONE)
     mount(*context, url.GetHostName());
 
@@ -716,7 +718,7 @@ void CNfsConnection::Deinit()
 {
   m_pool.RetireAll();
 
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs connection", "CNfsConnection::Deinit");
   m_exportLists.clear();
 }
 
@@ -732,7 +734,7 @@ void CNfsConnection::CheckIfIdle()
   const auto now = std::chrono::steady_clock::now();
   bool idle = false;
   {
-    std::unique_lock lock(m_lock);
+    SCAN_TIMERS::CTimedLock lock(m_lock, "nfs connection", "CNfsConnection::CheckIfIdle");
     idle = m_OpenConnections == 0 && m_IdleTimeout < now;
     // read again on the next use, so that a new export or a change of NFS version is picked up
     if (idle)
@@ -803,13 +805,13 @@ int CNfsConnection::stat(const CURL& url, nfs_stat_64* statbuff)
 needed for unloading the dylib*/
 void CNfsConnection::AddActiveConnection()
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs connection", "CNfsConnection::AddActiveConnection");
   m_OpenConnections++;
 }
 
 void CNfsConnection::AddIdleConnection()
 {
-  std::unique_lock lock(m_lock);
+  SCAN_TIMERS::CTimedLock lock(m_lock, "nfs connection", "CNfsConnection::AddIdleConnection");
   m_OpenConnections--;
   /* If we close a file we reset the idle timer so that we don't have any weird behaviours if a user
    leaves the movie paused for a long while and then press stop */
@@ -881,7 +883,7 @@ int64_t CNFSFile::GetPosition()
   if (!m_context || m_pFileHandle == NULL)
     return 0;
 
-  std::unique_lock lock(*m_context);
+  SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::GetPosition");
   ret = nfs_lseek(m_context->GetNfsContext(), m_pFileHandle, 0, SEEK_CUR, &offset);
 
   if (ret < 0)
@@ -914,7 +916,7 @@ bool CNFSFile::Open(const CURL& url)
   if (!m_context)
     return false;
 
-  std::unique_lock lock(*m_context);
+  SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::Open");
   int ret = nfs_open(m_context->GetNfsContext(), filename.c_str(), O_RDONLY, &m_pFileHandle);
 
   if (ClientDropped(*m_context, ret))
@@ -929,7 +931,7 @@ bool CNFSFile::Open(const CURL& url)
     if (!m_context)
       return false;
 
-    lock = std::unique_lock(*m_context);
+    lock = SCAN_TIMERS::CTimedLock(*m_context, "nfs context", "CNFSFile::Open");
     ret = nfs_open(m_context->GetNfsContext(), filename.c_str(), O_RDONLY, &m_pFileHandle);
   }
 
@@ -978,7 +980,7 @@ int CNFSFile::Stat(struct __stat64* buffer)
 
   // on the file's own context: a stat by URL could check out, and mount, another one
   nfs_stat_64 tmpBuffer = {};
-  std::unique_lock lock(*m_context);
+  SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::Stat");
   if (nfs_fstat64(m_context->GetNfsContext(), m_pFileHandle, &tmpBuffer) != 0)
   {
     CLog::Log(LOGERROR, "NFS: Failed to stat({}) {}", m_url.GetFileName(),
@@ -1001,7 +1003,7 @@ int CNFSFile::Stat(const CURL& url, struct __stat64* buffer)
 
   nfs_stat_64 tmpBuffer = {};
 
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSFile::Stat");
   ret = nfs_stat64(context->GetNfsContext(), filename.c_str(), &tmpBuffer);
 
   //if buffer == NULL we where called from Exists - in that case don't spam the log with errors
@@ -1028,7 +1030,7 @@ ssize_t CNFSFile::Read(void *lpBuf, size_t uiBufSize)
   if (m_pFileHandle == NULL || !m_context)
     return -1;
 
-  std::unique_lock lock(*m_context);
+  SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::Read");
   uint64_t position = 0;
   nfs_lseek(m_context->GetNfsContext(), m_pFileHandle, 0, SEEK_CUR, &position);
 
@@ -1208,7 +1210,7 @@ int64_t CNFSFile::Seek(int64_t iFilePosition, int iWhence)
 
   if (m_pFileHandle == NULL || !m_context)
     return -1;
-  std::unique_lock lock(*m_context);
+  SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::Seek");
 
   ret = nfs_lseek(m_context->GetNfsContext(), m_pFileHandle, iFilePosition, iWhence, &offset);
   if (ret < 0)
@@ -1226,7 +1228,7 @@ int CNFSFile::Truncate(int64_t iSize)
 
   if (m_pFileHandle == NULL || !m_context)
     return -1;
-  std::unique_lock lock(*m_context);
+  SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::Truncate");
   DiscardReadAhead();
 
   ret = nfs_ftruncate(m_context->GetNfsContext(), m_pFileHandle, iSize);
@@ -1243,7 +1245,7 @@ void CNFSFile::Close()
 {
   if (m_pFileHandle != NULL && m_context)
   {
-    std::unique_lock lock(*m_context);
+    SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::Close");
     int ret = 0;
     CLog::Log(LOGDEBUG, "CNFSFile::Close closing file {}", m_url.GetFileName());
     DiscardReadAhead();
@@ -1290,7 +1292,7 @@ ssize_t CNFSFile::Write(const void* lpBuf, size_t uiBufSize)
                          ? 32768
                          : static_cast<size_t>(m_context->GetMaxWriteChunkSize());
 
-  std::unique_lock lock(*m_context);
+  SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::Write");
   // read-ahead from before the write would give the old data
   DiscardReadAhead();
 
@@ -1344,7 +1346,7 @@ bool CNFSFile::Delete(const CURL& url)
   if (!context)
     return false;
 
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSFile::Delete");
   ret = nfs_unlink(context->GetNfsContext(), filename.c_str());
 
   if(ret != 0)
@@ -1367,7 +1369,7 @@ bool CNFSFile::Rename(const CURL& url, const CURL& urlnew)
   std::string strDummy;
   gNfsConnection.splitUrlIntoExportAndPath(urlnew, strDummy, strFileNew);
 
-  std::unique_lock lock(*context);
+  SCAN_TIMERS::CTimedLock lock(*context, "nfs context", "CNFSFile::Rename");
   ret = nfs_rename(context->GetNfsContext(), strFile.c_str(), strFileNew.c_str());
 
   if(ret != 0)
@@ -1402,11 +1404,12 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
   const int mode = bOverWrite ? S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH : 0;
 
   // taken before the context lock, so that a waiting create holds up no other user of its context
-  std::unique_lock createLock(nfs4CreateLock, std::defer_lock);
+  SCAN_TIMERS::CTimedLock createLock(nfs4CreateLock, std::defer_lock, "nfs create",
+                                     "CNFSFile::OpenForWrite");
   if (bOverWrite && m_context->GetNfsVersion() == 4)
     createLock.lock();
 
-  std::unique_lock lock(*m_context);
+  SCAN_TIMERS::CTimedLock lock(*m_context, "nfs context", "CNFSFile::OpenForWrite");
   ret = nfs_open2(m_context->GetNfsContext(), filename.c_str(), flags, mode, &m_pFileHandle);
 
   // as when an otherwise idle context waits behind slow creates until its lease expires
@@ -1425,7 +1428,7 @@ bool CNFSFile::OpenForWrite(const CURL& url, bool bOverWrite)
 
     if (bOverWrite && m_context->GetNfsVersion() == 4)
       createLock.lock();
-    lock = std::unique_lock(*m_context);
+    lock = SCAN_TIMERS::CTimedLock(*m_context, "nfs context", "CNFSFile::OpenForWrite");
     ret = nfs_open2(m_context->GetNfsContext(), filename.c_str(), flags, mode, &m_pFileHandle);
   }
 

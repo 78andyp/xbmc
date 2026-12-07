@@ -92,8 +92,7 @@ public:
                            [this, &url]
                            {
                              ++m_contextsMade;
-                             auto context =
-                                 std::make_shared<CSmbContext>(url.GetHostName(), nullptr);
+                             auto context = std::make_shared<CSmbContext>(url.GetHostName(), nullptr);
                              m_lastContextMade = context;
                              return context;
                            });
@@ -1191,8 +1190,8 @@ TEST(TestSMBServerCache, AServerCachedOnOneContextIsNotFoundOnAnother)
 
     // never dereferenced, and gone again before the contexts are freed
     SMBCSRV* const server = reinterpret_cast<SMBCSRV*>(uintptr_t{0x2000});
-    ASSERT_EQ(
-        0, smbc_getFunctionAddCachedServer(a)(a, server, "servera", "share", "WORKGROUP", "guest"));
+    ASSERT_EQ(0, smbc_getFunctionAddCachedServer(a)(a, server, "servera", "share", "WORKGROUP",
+                                                     "guest"));
     EXPECT_EQ(server,
               smbc_getFunctionGetCachedServer(a)(a, "servera", "share", "WORKGROUP", "guest"));
     EXPECT_EQ(nullptr,
@@ -1241,9 +1240,9 @@ private:
 void MakeCall(CSmbContext& context, bool onOpenFile, const std::function<void(SMBCCTX*)>& call)
 {
   if (onOpenFile)
-    smb.CallOnOpenFile(context, call);
+    smb.CallOnOpenFile(context, "TestSMBCalls::MakeCall", call);
   else
-    smb.Call(context, call);
+    smb.Call(context, "TestSMBCalls::MakeCall", call);
 }
 
 //! Whether a call on one context is made while one on another is, each on a file already open or not
@@ -1344,7 +1343,7 @@ TEST(TestSMBCalls, ACallWaitingForItsTurnHoldsNoLockOfItsContext)
     auto released = release.get_future();
     std::thread holder{[&]
                        {
-                         smb.Call(*first,
+                         smb.Call(*first, "TestSMBCalls::HoldTheTurn",
                                   [&](SMBCCTX*)
                                   {
                                     firstIn.set_value();
@@ -1353,7 +1352,8 @@ TEST(TestSMBCalls, ACallWaitingForItsTurnHoldsNoLockOfItsContext)
                        }};
     firstIn.get_future().wait();
     std::atomic<bool> made{false};
-    std::thread waiter{[&] { smb.Call(*second, [&](SMBCCTX*) { made = true; }); }};
+    std::thread waiter{[&]
+                       { smb.Call(*second, "TestSMBCalls::WaitForTheTurn", [&](SMBCCTX*) { made = true; }); }};
     // long enough for the second call to be waiting for its turn
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     EXPECT_FALSE(made);
@@ -1385,7 +1385,7 @@ TEST(TestSMBCalls, ReadsMadeBesideOtherCallsEndBeforeSambaLogs)
     auto released = release.get_future();
     std::thread reader{[&]
                        {
-                         smb.CallOnOpenFile(*first,
+                         smb.CallOnOpenFile(*first, "TestSMBCalls::HoldARead",
                                             [&](SMBCCTX*)
                                             {
                                               readIn.set_value();
