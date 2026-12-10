@@ -223,7 +223,7 @@ long CVideoInfoScanner::CMovieScanHandler::Write(CFileItem& item,
 
   long lResult = -1;
   if (inPlace < 0 || database.DeleteDetailsForMovie(inPlace))
-    lResult = database.SetDetailsForMovie(movieDetails, art, inPlace);
+    lResult = database.SetDetailsForMovie(movieDetails, art, inPlace, m_scanner.KnownActors());
   // Its edition is stored along with a movie only when that is added
   if (const int idEdition{lResult > 0 ? database.AddOrValidateVideoVersionType(
                                             video.editionInPlace, VideoAssetType::VERSION)
@@ -467,8 +467,8 @@ long CVideoInfoScanner::CTvShowScanHandler::Write(CFileItem& item,
   if (!URIUtils::IsMultiPath(path) || !CMultiPathDirectory::GetPaths(path, multipath))
     multipath.push_back(path);
 
-  const long lResult =
-      m_scanner.m_database.SetDetailsForTvShow(multipath, movieDetails, video.art, video.seasonArt);
+  const long lResult = m_scanner.m_database.SetDetailsForTvShow(
+      multipath, movieDetails, video.art, video.seasonArt, -1, m_scanner.KnownActors());
   movieDetails.m_iDbId = lResult;
   movieDetails.SetMediaType(MEDIA::TYPE::TV_SHOW);
   return lResult;
@@ -485,7 +485,8 @@ long CVideoInfoScanner::CEpisodeScanHandler::Write(CFileItem& item,
   // episode then add, which breaks multi-episode files.
   int idShow = showInfo ? showInfo->m_iDbId : -1;
   int idEpisode = database.AddNewEpisode(idShow, movieDetails);
-  const long lResult = database.SetDetailsForEpisode(movieDetails, video.art, idShow, idEpisode);
+  const long lResult = database.SetDetailsForEpisode(movieDetails, video.art, idShow, idEpisode, {},
+                                                     m_scanner.KnownActors());
   movieDetails.m_iDbId = lResult;
   movieDetails.SetMediaType(MEDIA::TYPE::EPISODE);
   movieDetails.m_strShowTitle = showInfo ? showInfo->m_strTitle : "";
@@ -521,7 +522,8 @@ long CVideoInfoScanner::CMusicVideoScanHandler::Write(CFileItem& item,
                                                       bool libraryImport)
 {
   CVideoInfoTag& movieDetails{*item.GetVideoInfoTag()};
-  const long lResult = m_scanner.m_database.SetDetailsForMusicVideo(movieDetails, video.art);
+  const long lResult = m_scanner.m_database.SetDetailsForMusicVideo(movieDetails, video.art, -1,
+                                                                    m_scanner.KnownActors());
   movieDetails.m_iDbId = lResult;
   movieDetails.SetMediaType(MEDIA::TYPE::MUSIC_VIDEO);
   return lResult;

@@ -1183,6 +1183,12 @@ class ISetInfoTagLoader;
     std::set<int> m_pathsToClean;
     std::shared_ptr<CAdvancedSettings> m_advancedSettings;
     CVideoDatabase::ScraperCache m_scraperCache;
+    //! The actors the scan has written, as its videos share their casts, directors and writers
+    CVideoDatabase::ActorCache m_actors;
+    //! \brief Those a video is written with, or nullptr for an import or a refresh, which asks for each
+    //! actor again: a clean, which removes the actors of the videos it removes, may run beside it. A scan
+    //! waits its turn in the library's queue, apart from every clean but one with a progress dialog.
+    CVideoDatabase::ActorCache* KnownActors() { return m_bRunning ? &m_actors : nullptr; }
 
     //! The artwork side of the scan
     CVideoInfoScannerArt m_art;

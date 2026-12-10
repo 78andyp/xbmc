@@ -442,6 +442,7 @@ public:
   //! As Start() and Process() do, but for the clean where \p stoppedBeforeTheClean
   void Scan(const std::string& directory, bool stoppedBeforeTheClean = false)
   {
+    m_bRunning = true;
     const CScriptRunner::CAbandonWhen abandonOnStop{m_bStop};
     const ADDON::CScraperCalls::CScope gate{m_scraperCalls};
     AddPathsToScan(directory);
@@ -465,6 +466,7 @@ public:
 
     if (m_bClean && !stoppedBeforeTheClean)
       m_database.CleanDatabase(nullptr, m_pathsToClean, false);
+    m_bRunning = false;
   }
 
   //! As a scan adds the main playlists found on a disc, with grouping of similar videos on
@@ -495,6 +497,9 @@ public:
   using CVideoInfoScanner::StoreShowRecords;
   using EpisodeResult = CVideoInfoScanner::EpisodeResult;
   using ScanSummary = CVideoInfoScanner::ScanSummary;
+
+  using CVideoInfoScanner::KnownActors;
+  using CVideoInfoScanner::m_bRunning;
 
   const ScanSummary& Summary() const { return m_summary; }
 
@@ -1032,6 +1037,18 @@ protected:
 
   int CountMovies() { return m_db.GetSingleValueInt("SELECT COUNT(*) FROM movie"); }
 
+  //! Adds a movie with one actor, as a scan or an import does \return its id
+  int AddMovieWith(TestScanner& scanner, const std::string& title, const std::string& actor)
+  {
+    CFileItem item{File(m_root, title + ".mkv"), false};
+    item.GetVideoInfoTag()->m_strTitle = title;
+    SActorInfo cast;
+    cast.strName = actor;
+    item.GetVideoInfoTag()->m_cast.push_back(cast);
+    return static_cast<int>(
+        scanner.AddVideo(&item, nullptr, false, false, nullptr, true, ADDON::ContentType::MOVIES));
+  }
+
   //! As changing a source's content to tv shows does, its movies kept
   void GiveTvShows(const std::string& source)
   {
@@ -1374,6 +1391,45 @@ TEST_F(TestVideoInfoScanner, AMeasurementOfAMoviesPictureThatReadNothingIsStored
   const auto record{m_db.GetStoredContentGeometry(idFile)};
   ASSERT_TRUE(record.has_value());
   EXPECT_FALSE(record->HasReading());
+}
+
+TEST_F(TestVideoInfoScanner, AnActorWrittenWithAMovieNotAddedIsLookedUpAgain)
+{
+  // Undone fails once its cast is written, and Carol is then given the id Bob had
+  ASSERT_TRUE(m_db.ExecuteQuery("CREATE TRIGGER undo BEFORE UPDATE ON movie WHEN new.c00 = "
+                                "'Undone' BEGIN SELECT RAISE(ABORT, 'undone'); END"));
+  TestScanner scanner{m_settings};
+  scanner.m_bRunning = true;
+  ASSERT_TRUE(scanner.KnownActors());
+  ASSERT_LT(AddMovieWith(scanner, "Undone", "Bob"), 0);
+  ASSERT_GT(AddMovieWith(scanner, "Carol", "Carol"), 0);
+
+  const int bob{AddMovieWith(scanner, "Bob", "Bob")};
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, bob));
+  ASSERT_EQ(1u, tag.m_cast.size());
+  EXPECT_EQ("Bob", tag.m_cast[0].strName);
+}
+
+// An import adds its videos beside whatever else the library does, such as a clean that removes the
+// first movie, whose file is gone, and the actor only it had
+TEST_F(TestVideoInfoScanner, AnActorACleanRemovesDuringAnImportIsAddedAgain)
+{
+  TestScanner importer{m_settings};
+  const int first{AddMovieWith(importer, "First", "Bob")};
+  ASSERT_GT(first, 0);
+  ASSERT_TRUE(XFILE::CFile::Delete(URIUtils::AddFileToFolder(m_root, "First.mkv")));
+  m_db.CleanDatabase(nullptr, {}, false);
+  ASSERT_EQ(0, CountMovies());
+  ASSERT_EQ("0", m_db.GetSingleValue("SELECT COUNT(*) FROM actor WHERE name = 'Bob'"));
+
+  const int second{AddMovieWith(importer, "Second", "Bob")};
+
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo({}, tag, second));
+  ASSERT_EQ(1u, tag.m_cast.size());
+  EXPECT_EQ("Bob", tag.m_cast[0].strName);
 }
 
 TEST_F(TestVideoInfoScanner, AMovieAddedToAScannedFolderIsFound)
