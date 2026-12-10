@@ -4154,6 +4154,8 @@ CVideoInfoScanner::~CVideoInfoScanner()
     // A batch's after a savepoint of its own, which a video that can't be written is undone to
     if (batch && !batch->BeginItem())
     {
+      // The videos the batch held may be gone with its transaction, and their actors with them
+      m_actors.clear();
       m_database.Close();
       return -1;
     }
@@ -4229,6 +4231,9 @@ CVideoInfoScanner::~CVideoInfoScanner()
         movieDetails.m_iDbId = -1;
       }
     }
+    // An actor inserted with a video that isn't added is gone, and its id may be given to another
+    if (lResult < 0)
+      m_actors.clear();
     m_database.ForgetPreparedDatesAdded();
 
     m_database.Close();
@@ -4481,7 +4486,11 @@ CVideoInfoScanner::~CVideoInfoScanner()
     const auto commit{[&]
                       {
                         if (batch && !batch->Commit())
+                        {
+                          // The actors the batch's episodes inserted are gone with them
+                          m_actors.clear();
                           failed = true;
+                        }
                         return !failed;
                       }};
 
