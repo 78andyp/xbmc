@@ -8,11 +8,13 @@ if(TARGET ${APP_NAME_LC}::SmbClient)
   list(APPEND SOURCES SMBDirectory.cpp
                       SMBFile.cpp
                       SMBWSDiscovery.cpp
-                      SMBWSDiscoveryListener.cpp)
+                      SMBWSDiscoveryListener.cpp
+                      SMBWSDiscoveryUtils.cpp)
   list(APPEND HEADERS SMBDirectory.h
                       SMBFile.h
                       SMBWSDiscovery.h
-                      SMBWSDiscoveryListener.h)
+                      SMBWSDiscoveryListener.h
+                      SMBWSDiscoveryUtils.h)
 endif()
 
 core_add_library(platform_posix_filesystem)

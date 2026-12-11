@@ -2,7 +2,8 @@ set(SOURCES)
 set(HEADERS)
 
 if(TARGET ${APP_NAME_LC}::SmbClient)
-  list(APPEND SOURCES TestSMBFile.cpp)
+  list(APPEND SOURCES TestSMBFile.cpp
+                      TestSMBWSDiscoveryUtils.cpp)
 endif()
 
 if(SOURCES)
