@@ -169,6 +169,7 @@ void CZeroconfBrowserDarwin::BrowserCallback(CFNetServiceBrowserRef browser, CFO
                                                          CVariant{"zeroconf://"});
       CLog::Log(LOGDEBUG, "CZeroconfBrowserDarwin::BrowserCallback sent sources update "
                           "announcement for path zeroconf://");
+      p_this->ServicesChanged();
     }
   } else
   {
