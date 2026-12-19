@@ -245,6 +245,12 @@ bool CDemuxMultiSource::SeekTime(double time, bool backwards, double* startpts)
   return true;
 }
 
+bool CDemuxMultiSource::CanSeek()
+{
+  const DemuxPtr mainDemuxer{MainDemuxer()};
+  return mainDemuxer && mainDemuxer->CanSeek();
+}
+
 void CDemuxMultiSource::SetMissingStreamDetails(const DemuxPtr& demuxer)
 {
   std::string baseFileName = m_pInput->GetFileName();

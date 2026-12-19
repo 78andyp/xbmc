@@ -84,3 +84,18 @@ TEST(TestDemuxMultiSource, AVideoThatCantBeSeekedInIsStillReadAfterASeek)
   EXPECT_FALSE(demuxer.SeekTime(500, false, &start));
   EXPECT_EQ(2u, DemuxersRead(demuxer).size());
 }
+
+// A seek is offered as the video's file allows, whatever the files played with it allow
+TEST(TestDemuxMultiSource, ASeekIsOfferedWhereTheVideoCanBeSeekedIn)
+{
+  CDemuxMultiSource seekable;
+  ASSERT_TRUE(seekable.Open(
+      std::make_shared<CVideoWithAnExternalFile>(std::make_shared<CDVDInputStreamFile>(
+          CFileItem{TestFile("h264_8bit_320x240.mkv"), false}, 0))));
+  EXPECT_TRUE(seekable.CanSeek());
+
+  CDemuxMultiSource notSeekable;
+  ASSERT_TRUE(notSeekable.Open(std::make_shared<CVideoWithAnExternalFile>(
+      std::make_shared<CFileThatCantBeSeeked>(TestFile("h264_8bit_320x240.mkv")))));
+  EXPECT_FALSE(notSeekable.CanSeek());
+}
