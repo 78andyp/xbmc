@@ -55,6 +55,7 @@ protected:
 
 private:
   void Dispose();
+  DemuxPtr MainDemuxer() const;
   void SetMissingStreamDetails(const DemuxPtr& demuxer);
 
   std::shared_ptr<InputStreamMultiStreams> m_pInput = NULL;

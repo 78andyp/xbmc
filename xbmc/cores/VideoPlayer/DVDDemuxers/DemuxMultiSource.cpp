@@ -200,17 +200,39 @@ DemuxPacket* CDemuxMultiSource::Read()
   return packet;
 }
 
+DemuxPtr CDemuxMultiSource::MainDemuxer() const
+{
+  // Open() drops the inputs it gets no demuxer for, so the video's comes first
+  for (const auto& [demuxer, input] : m_DemuxerToInputStreamMap)
+  {
+    if (input == m_pInput->m_InputStreams.front())
+      return demuxer;
+  }
+  return nullptr;
+}
+
 bool CDemuxMultiSource::SeekTime(double time, bool backwards, double* startpts)
 {
+  // The other files follow the video's: where it can't go, they stay with it
+  const DemuxPtr mainDemuxer{MainDemuxer()};
+  double mainStart{DVD_NOPTS_VALUE};
+  if (!mainDemuxer || !mainDemuxer->SeekTime(time, false, &mainStart))
+  {
+    CLog::Log(LOGDEBUG, "{} - failed to start the main demuxer from: {:f}", __FUNCTION__, time);
+    return false;
+  }
+
   DemuxQueue demuxerQueue = DemuxQueue();
-  bool ret = false;
+  demuxerQueue.emplace(mainStart, mainDemuxer);
   for (auto& iter : m_demuxerMap)
   {
-    if (iter.second->SeekTime(time, false, startpts))
+    if (iter.second == mainDemuxer)
+      continue;
+    double start{DVD_NOPTS_VALUE};
+    if (iter.second->SeekTime(time, false, &start))
     {
-      demuxerQueue.emplace(*startpts, iter.second);
+      demuxerQueue.emplace(start, iter.second);
       CLog::Log(LOGDEBUG, "{} - starting demuxer from: {:f}", __FUNCTION__, time);
-      ret = true;
     }
     else
     {
@@ -218,7 +240,9 @@ bool CDemuxMultiSource::SeekTime(double time, bool backwards, double* startpts)
     }
   }
   m_demuxerQueue = demuxerQueue;
-  return ret;
+  if (startpts)
+    *startpts = mainStart;
+  return true;
 }
 
 void CDemuxMultiSource::SetMissingStreamDetails(const DemuxPtr& demuxer)
