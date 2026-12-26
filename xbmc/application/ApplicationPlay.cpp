@@ -412,6 +412,9 @@ CApplicationPlay::GatherPlaybackDetailsResult CApplicationPlay::GatherPlaybackDe
     return GatherPlaybackDetailsResult::
         RESULT_NO_PLAYLIST_SELECTED; // Playlist needed but none selected (ie. user cancelled) so abort playback
 
+  if (!isStack && URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
+    VIDEO::UTILS::DropStreamDetailsForDiscMenu(m_item);
+
   DetermineFullScreen();
 
   // Stereo streams may have lower quality, i.e. 32bit vs 16 bit

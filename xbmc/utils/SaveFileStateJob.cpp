@@ -226,10 +226,15 @@ void CSaveFileState::DoWork(CFileItem& item, CBookmark& bookmark, bool updatePla
             !item.IsLiveTV())
         {
           CFileItem dbItem(item);
+          // An item that moves below is saved to the file it was played from. If that has details
+          // they are kept, as the item's can be from an nfo for the file it leaves.
+          if (updateNeeded)
+            dbItem.GetVideoInfoTag()->m_iFileId = -1;
 
           // Check whether the item's db streamdetails need updating
           if (!videodatabase.GetStreamDetails(dbItem) ||
-              (dbItem.GetVideoInfoTag()->m_streamDetails !=
+              (!updateNeeded &&
+               dbItem.GetVideoInfoTag()->m_streamDetails !=
                    item.GetVideoInfoTag()->m_streamDetails &&
                dbItem.GetVideoInfoTag()->m_streamDetails.ShouldUpdateWithNewDetails(
                    item.GetVideoInfoTag()->m_streamDetails)))
