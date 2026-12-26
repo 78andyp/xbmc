@@ -275,8 +275,10 @@ bool CApplicationPlay::GetPlaylistIfDisc()
         return false; // User cancelled
       m_item = *items[0];
 
-      // A choice the user made is saved now rather than when playback finishes
-      if (menuDecision == SHOW_SIMPLE_MENU && m_item.GetDynPath() != oldPath)
+      // A choice the user made is saved now rather than when playback finishes, unless it is the
+      // disc's menu. What is played from that is saved at playback end.
+      if (menuDecision == SHOW_SIMPLE_MENU && m_item.GetDynPath() != oldPath &&
+          !URIUtils::IsBlurayMenuPath(m_item.GetDynPath()))
       {
         if (KODI::VIDEO::UTILS::CanSaveDiscPlaylist(m_item))
         {
