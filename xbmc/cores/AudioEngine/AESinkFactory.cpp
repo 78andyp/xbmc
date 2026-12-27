@@ -14,6 +14,7 @@
 #include "utils/log.h"
 
 #include <algorithm>
+#include <chrono>
 
 using namespace AE;
 
@@ -115,7 +116,14 @@ void CAESinkFactory::EnumerateEx(std::vector<AESinkInfo>& list,
 
     info.m_deviceInfoList.clear();
     info.m_sinkName = reg.second.sinkName;
+    const auto start = std::chrono::steady_clock::now();
     reg.second.enumerateFunc(info.m_deviceInfoList, force);
+    CLog::Log(LOGINFO, "CAESinkFactory::EnumerateEx: {} took {} ms for {} devices",
+              reg.second.sinkName,
+              std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now() - start)
+                  .count(),
+              info.m_deviceInfoList.size());
     if (!info.m_deviceInfoList.empty())
       list.push_back(info);
   }
