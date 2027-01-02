@@ -1,0 +1,163 @@
+From: 78andyp <99039295+78andyp@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 00:00:00 +0000
+Subject: [PATCH] Do not run an auto-action button the mouse was already on
+
+A click on a menu button can open a page where the same area holds an
+auto-action button that closes it again. The mouse is still there, so the
+next movement selected that button and the page closed at once. Select an
+auto-action button only when the mouse enters it, or when it is clicked.
+
+--- a/src/libbluray/decoders/graphics_controller.c
++++ b/src/libbluray/decoders/graphics_controller.c
+@@ -82,6 +82,8 @@
+     unsigned        pg_dirty;
+     unsigned        popup_visible;
+     unsigned        valid_mouse_position;
++    unsigned        mouse_button_id;  /* button under the mouse (if valid_mouse_position) */
++    int             mouse_x, mouse_y; /* last mouse position, < 0 if not known */
+     unsigned        auto_action_triggered;
+     BOG_DATA        bog_data[MAX_NUM_BOGS];
+     BOG_DATA       *saved_bog_data;
+@@ -825,6 +827,8 @@
+     bd_psr_register_cb(regs, _process_psr_event, p);
+ 
+     p->textst_user_style = -1;
++    p->mouse_x = -1;
++    p->mouse_y = -1;
+ 
+     return p;
+ }
+@@ -1578,7 +1582,12 @@
+             GC_TRACE("_user_input(): BD_VK_MOUSE_ACTIVATE outside of valid buttons\n");
+             return -1;
+         }
+-        key = BD_VK_ENTER;
++        if (gc->mouse_button_id != cur_btn_id) {
++            /* auto-action button that _mouse_move() did not select */
++            new_btn_id = gc->mouse_button_id;
++        } else {
++            key = BD_VK_ENTER;
++        }
+     }
+ 
+     for (ii = 0; ii < page->num_bogs; ii++) {
+@@ -1794,14 +1803,41 @@
+     }
+ }
+ 
++static BD_IG_BUTTON *_find_button_at(GRAPHICS_CONTROLLER *gc, BD_IG_PAGE *page, int x, int y)
++{
++    unsigned ii;
++
++    for (ii = 0; ii < page->num_bogs; ii++) {
++        BD_IG_BUTTON *button = _find_button_bog(&page->bog[ii], gc->bog_data[ii].enabled_button);
++
++        if (!button)
++            continue;
++
++        if (x < button->x_pos || y < button->y_pos)
++            continue;
++
++        /* Check for SELECTED state object (button that can be selected) */
++        BD_PG_OBJECT *object = _find_object_for_button(gc->igs, button, BTN_SELECTED, NULL);
++        if (!object)
++            continue;
++
++        if (x >= button->x_pos + object->width || y >= button->y_pos + object->height)
++            continue;
++
++        return button;
++    }
++
++    return NULL;
++}
++
+ static int _mouse_move(GRAPHICS_CONTROLLER *gc, uint16_t x, uint16_t y, GC_NAV_CMDS *cmds)
+ {
+     PG_DISPLAY_SET *s          = gc->igs;
+     BD_IG_PAGE     *page       = NULL;
++    BD_IG_BUTTON   *button     = NULL;
++    BD_IG_BUTTON   *old_button = NULL;
+     unsigned        page_id    = bd_psr_read(gc->regs, PSR_MENU_PAGE_ID);
+     unsigned        cur_btn_id = bd_psr_read(gc->regs, PSR_SELECTED_BUTTON_ID);
+-    unsigned        new_btn_id = 0xffff;
+-    unsigned        ii;
+ 
+     gc->valid_mouse_position = 0;
+ 
+@@ -1822,49 +1858,41 @@
+         return -1;
+     }
+ 
+-    for (ii = 0; ii < page->num_bogs; ii++) {
+-        BD_IG_BOG    *bog      = &page->bog[ii];
+-        unsigned      valid_id = gc->bog_data[ii].enabled_button;
+-        BD_IG_BUTTON *button   = _find_button_bog(bog, valid_id);
+-
+-        if (!button)
+-            continue;
+-
+-        if (x < button->x_pos || y < button->y_pos)
+-            continue;
+-
+-        /* Check for SELECTED state object (button that can be selected) */
+-        BD_PG_OBJECT *object = _find_object_for_button(s, button, BTN_SELECTED, NULL);
+-        if (!object)
+-            continue;
+-
+-        if (x >= button->x_pos + object->width || y >= button->y_pos + object->height)
+-            continue;
++    button = _find_button_at(gc, page, x, y);
++    if (gc->mouse_x >= 0) {
++        old_button = _find_button_at(gc, page, gc->mouse_x, gc->mouse_y);
++    }
++    gc->mouse_x = x;
++    gc->mouse_y = y;
+ 
+-        /* mouse is over button */
+-        gc->valid_mouse_position = 1;
++    if (!button) {
++        return 0;
++    }
+ 
+-        /* is button already selected? */
+-        if (button->id == cur_btn_id) {
+-            return 1;
+-        }
++    /* mouse is over button */
++    gc->valid_mouse_position = 1;
++    gc->mouse_button_id = button->id;
+ 
+-        new_btn_id = button->id;
++    /* is button already selected? */
++    if (button->id == cur_btn_id) {
++        return 1;
++    }
+ 
+-        if (cmds) {
+-            cmds->sound_id_ref = button->selected_sound_id_ref;
+-        }
++    /* Selecting an auto-action button runs its commands. Do it only when the mouse enters
++     * the button, not when the menu changed under a mouse that was already there. */
++    if (button->auto_action_flag && button == old_button) {
++        return 1;
++    }
+ 
+-        break;
++    if (cmds) {
++        cmds->sound_id_ref = button->selected_sound_id_ref;
+     }
+ 
+-    if (new_btn_id != 0xffff) {
+-        _select_button(gc, new_btn_id);
++    _select_button(gc, button->id);
+ 
+-        _render_page(gc, -1, cmds);
++    _render_page(gc, -1, cmds);
+ 
+-        _reset_user_timeout(gc);
+-    }
++    _reset_user_timeout(gc);
+ 
+     return gc->valid_mouse_position;
+ }
